@@ -31,6 +31,29 @@ export const POWER_USER_PRESET: Record<string, AppAccessChoice> = {
   "com.apple.TextEdit": "allowed",
   "com.apple.iCal": "allowed",
   "com.apple.Terminal": "confirm_required",
+  "com.spotify.client": "allowed",
+};
+
+const CAPABILITY_LABELS: Record<string, string> = {
+  "app.open": "Open apps",
+  "folder.open": "Open approved folders",
+  "file.open": "Open documents",
+  "browser.navigate": "Web pages and search",
+  "spotify.playback": "Spotify play / pause / skip",
+  "spotify.play_specific": "Play a specific song",
+  "mouse.click": "Click (finds things on screen, on device)",
+  "mouse.scroll": "Scroll",
+  "keyboard.type": "Type text (asks each time)",
+  "keyboard.shortcut": "Keyboard shortcuts (asks each time)",
+  "screen.capture_bounded": "See the allowed app's window",
+  "window.move": "Move windows",
+};
+const REASON_LABELS: Record<string, string> = {
+  os_permission: "needs macOS permission",
+  owner_disabled: "off",
+  not_installed: "not installed",
+  not_configured: "not connected",
+  not_supported: "not supported yet",
 };
 
 /**
@@ -55,6 +78,12 @@ export function ApplicationsAccess() {
   }, [bridge]);
 
   useEffect(() => { void load(); }, [load]);
+  // Coming back from System Settings: re-check OS permissions automatically.
+  useEffect(() => {
+    const refresh = () => void load();
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, [load]);
 
   const act = async (work: () => Promise<AppsStatus>) => {
     setBusy(true);
@@ -119,6 +148,43 @@ export function ApplicationsAccess() {
         </div>
       ))}
       <p className="muted small">Full Disk Access: not requested. Sam doesn't need it.</p>
+
+      <div className="apps-control" role="group" aria-label="In-app control">
+        <label className="apps-toggle">
+          <input
+            type="checkbox"
+            checked={status.control === true}
+            disabled={disabled}
+            onChange={(e) => void act(() => bridge.setAppControl({ control: e.target.checked }))}
+          />
+          <span>
+            <strong>Let Sam control allowed apps</strong>
+            <span className="muted small"> Play/pause Spotify, scroll, click and type, only inside apps you allowed above. Typing always asks first.</span>
+          </span>
+        </label>
+        <label className="apps-toggle">
+          <input
+            type="checkbox"
+            checked={status.power_user === true}
+            disabled={disabled || status.control !== true}
+            onChange={(e) => void act(() => bridge.setAppControl({ powerUser: e.target.checked }))}
+          />
+          <span>
+            <strong>Power User mode</strong>
+            <span className="muted small"> Skips the extra question for low-risk steps (scroll, click) in allowed apps. Sending, deleting, payments, account changes, passwords and typing still need your approval.</span>
+          </span>
+        </label>
+        {status.capabilities && status.capabilities.length > 0 && (
+          <ul className="apps-capabilities" aria-label="What Sam can do now">
+            {status.capabilities.map((c) => (
+              <li key={c.name} className={c.available ? "on" : "off"}>
+                <span>{CAPABILITY_LABELS[c.name] ?? c.name}</span>
+                <span className="muted small">{c.available ? "ready" : REASON_LABELS[c.reason ?? ""] ?? "unavailable"}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
 
       <div className="apps-preset">
         <button type="button" className="btn small" disabled={disabled} onClick={applyPreset}>

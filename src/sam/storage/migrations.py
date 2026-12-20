@@ -309,7 +309,28 @@ V7 = Migration(
     ),
 )
 
-MIGRATIONS: tuple[Migration, ...] = (V1, V2, V3, V4, V5, V6, V7)
+# V8: CDI owner controls (in-app control, Power User mode). Same closed-key
+# rebuild; every existing row is copied.
+_V8_KEYS = (*_V7_KEYS, "apps.control", "apps.power_user")
+V8 = Migration(
+    8,
+    "cdi_owner_controls",
+    (
+        """CREATE TABLE owner_settings_v8 (
+            key TEXT PRIMARY KEY CHECK (key IN ("""
+        + ", ".join(f"'{k}'" for k in _V8_KEYS)
+        + """)),
+            value TEXT NOT NULL CHECK (length(value) BETWEEN 1 AND 120),
+            updated_at TEXT NOT NULL
+        )""",
+        """INSERT INTO owner_settings_v8 (key, value, updated_at)
+            SELECT key, value, updated_at FROM owner_settings""",
+        "DROP TABLE owner_settings",
+        "ALTER TABLE owner_settings_v8 RENAME TO owner_settings",
+    ),
+)
+
+MIGRATIONS: tuple[Migration, ...] = (V1, V2, V3, V4, V5, V6, V7, V8)
 CURRENT_VERSION = MIGRATIONS[-1].version
 
 assert [m.version for m in MIGRATIONS] == list(range(1, len(MIGRATIONS) + 1))

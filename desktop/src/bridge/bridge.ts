@@ -145,6 +145,7 @@ export interface SamBridge {
   /** Open one app, or retry ONE pending app action by its confirmation id. */
   launchApp(bundleId: string | null, confirmationId?: string): Promise<AppActionResponse>;
   setPlace(name: string, path: string | null): Promise<AppsStatus>;
+  setAppControl(change: { control?: boolean; powerUser?: boolean }): Promise<AppsStatus>;
   openOsSettings(permission: OSPermission): Promise<AppsStatus>;
   setLanguageSettings(defaultLanguage: LanguageDefault, extraOnRequest: boolean): Promise<LanguageStatus>;
   playSamSpeech(speechId: string): Promise<SpeechPlaybackResponse>;

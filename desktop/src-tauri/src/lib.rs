@@ -507,6 +507,22 @@ async fn sam_apps_launch(
     .await
 }
 
+/// Owner: turn in-app control (mouse, keyboard, playback) and Power User
+/// mode on or off. Trusted configuration only; booleans, nothing else.
+#[tauri::command]
+async fn sam_apps_control(
+    state: State<'_, AppState>,
+    control: Option<bool>,
+    power_user: Option<bool>,
+) -> CommandResult {
+    run_async(
+        &state,
+        Route::AppsControl,
+        Some(json!({ "control": control, "power_user": power_user })),
+    )
+    .await
+}
+
 /// Add (with a folder path) or remove (without) a named place.
 #[tauri::command]
 async fn sam_apps_place(
@@ -1708,6 +1724,7 @@ pub fn run_app() {
             sam_apps_access,
             sam_apps_launch,
             sam_apps_place,
+            sam_apps_control,
             sam_apps_os_settings,
         ])
         .build(tauri::generate_context!())

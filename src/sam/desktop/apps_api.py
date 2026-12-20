@@ -54,6 +54,20 @@ class OSSettingsRequest(_Request):
     permission: Literal["accessibility", "screen_recording", "automation", "microphone"]
 
 
+class ControlRequest(_Request):
+    """Owner-only: in-app control (mouse, keyboard, playback) and Power User
+    mode. Trusted configuration; no model or tool can reach this route."""
+
+    control: bool | None = None
+    power_user: bool | None = None
+
+
+class CapabilityEntry(BaseModel):
+    name: str
+    available: bool
+    reason: str | None = None
+
+
 class AppEntry(BaseModel):
     bundle_id: str
     name: str
@@ -65,6 +79,9 @@ class AppsStatus(BaseModel):
     apps: list[AppEntry] = []
     places: dict[str, str] = {}
     os_permissions: dict[str, str] = {}
+    control: bool = False
+    power_user: bool = False
+    capabilities: list[CapabilityEntry] = []
 
 
 class AppActionResponse(BaseModel):
@@ -104,12 +121,43 @@ def _status(runtime: DesktopRuntime, *, refresh: bool = False) -> AppsStatus:
         if b not in apps
     ]
     entries.sort(key=lambda e: (e.state == "not_allowed", e.name.lower()))
+    cdi = getattr(runtime, "app_commands", None)
+    registry = getattr(cdi, "registry", None)
     return AppsStatus(
         available=True,
         apps=entries,
         places=control.store.places(),
         os_permissions=os_permissions.status(),
+        control=runtime.owner_settings.choice("apps.control") == "on",
+        power_user=runtime.owner_settings.choice("apps.power_user") == "on",
+        capabilities=[
+            CapabilityEntry(name=c.name, available=c.available, reason=c.reason)
+            for c in (registry.all() if registry is not None else [])
+        ],
     )
+
+
+@router.post("/apps/control", response_model=AppsStatus)
+def apps_control(
+    payload: ControlRequest, runtime: DesktopRuntime = _owner_runtime
+) -> AppsStatus:
+    settings = runtime.owner_settings
+    for key, value in (
+        ("apps.control", payload.control),
+        ("apps.power_user", payload.power_user),
+    ):
+        if value is not None:
+            settings.set_choice(key, "on" if value else "off")
+            runtime.activity.add(
+                "permission",
+                ("In-app control" if key == "apps.control" else "Power User mode")
+                + (" turned on" if value else " turned off"),
+                "changed",
+            )
+    cdi = getattr(runtime, "app_commands", None)
+    if cdi is not None and hasattr(cdi, "sync_grants"):
+        cdi.sync_grants()
+    return _status(runtime)
 
 
 @router.post("/apps", response_model=AppsStatus)

@@ -1107,3 +1107,13 @@
 .os-permission-actions { display: inline-flex; gap: 6px; flex: none; }
 .btn.apps-choice-current, .btn.apps-choice-current:disabled { opacity: 1; border-color: rgba(127, 233, 255, 0.7);
   background: rgba(127, 233, 255, 0.16); color: #dff9ff; }
+
+/* CDI: in-app control */
+.apps-control { display: grid; gap: 10px; margin: 14px 0; padding: 12px 14px; border-radius: 12px; background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.07); }
+.apps-toggle { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; line-height: 1.4; }
+.apps-toggle input { margin-top: 3px; flex: none; }
+.apps-capabilities { list-style: none; margin: 4px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px 16px; }
+.apps-capabilities li { display: flex; justify-content: space-between; gap: 8px; font-size: 0.85rem; }
+.apps-capabilities li.on::before { content: "●"; color: var(--ok, #4ade80); margin-right: 6px; }
+.apps-capabilities li.off::before { content: "○"; opacity: 0.5; margin-right: 6px; }
+.apps-capabilities li > span:first-child { flex: 1; }

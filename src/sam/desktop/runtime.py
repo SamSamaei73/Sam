@@ -491,11 +491,31 @@ class DesktopRuntime:
         proposer = (
             local.propose_app_action if isinstance(local, OllamaLocalProvider) else None
         )
-        self.app_commands = AppCommandRouter(self.app_control, proposer)
+        from sam.cdi.mac import MacInput, available
+        from sam.cdi.router import CdiRouter
+        from sam.cdi.spotify import SpotifyDesktop
+        from sam.cdi.vision import OllamaLocator
+
+        on_mac = available()
+        cdi = CdiRouter(
+            AppCommandRouter(self.app_control, proposer),
+            spotify=SpotifyDesktop() if on_mac else None,
+            input_backend=MacInput() if on_mac else None,
+            # Screen understanding is ON-DEVICE only (local vision model).
+            locator=(
+                OllamaLocator(local.tool_model)
+                if isinstance(local, OllamaLocalProvider)
+                else None
+            ),
+            settings=self.owner_settings.choice,
+        )
+        cdi.sync_grants()
+        self.app_control.listeners.append(cdi.sync_grants)
+        self.app_commands = cdi
         # Same execute() contract as AgentCore (duck-typed agent sink).
         self.agent = cast(
             "AgentCore",
-            AppCommandAgent(self.agent, self.app_commands, self.activity.add),
+            AppCommandAgent(self.agent, cdi, self.activity.add, note=cdi.manifest),
         )
 
     # ---------------------------------------------------------- phase 17

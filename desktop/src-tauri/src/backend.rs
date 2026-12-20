@@ -118,11 +118,12 @@ pub enum Route {
     AppsLaunch,
     AppsPlace,
     AppsOsSettings,
+    AppsControl,
 }
 
 impl Route {
     #[cfg(test)]
-    pub const ALL: [Route; 83] = [
+    pub const ALL: [Route; 84] = [
         Route::LibraryList,
         Route::LibraryImport,
         Route::LibraryCancel,
@@ -151,6 +152,7 @@ impl Route {
         Route::AppsLaunch,
         Route::AppsPlace,
         Route::AppsOsSettings,
+        Route::AppsControl,
         Route::SpeechStatus,
         Route::SpeechSettings,
         Route::SpeechPreview,
@@ -292,6 +294,7 @@ impl Route {
             Route::AppsLaunch => "/desktop/v1/apps/open",
             Route::AppsPlace => "/desktop/v1/apps/place",
             Route::AppsOsSettings => "/desktop/v1/apps/os-settings",
+            Route::AppsControl => "/desktop/v1/apps/control",
             Route::VoiceStream => "/desktop/v1/voice/stream",
         }
     }

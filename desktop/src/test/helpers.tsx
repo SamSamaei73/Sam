@@ -324,6 +324,7 @@ export function mockBridge(overrides: Partial<SamBridge> = {}): MockBridge {
     localAI: vi.fn(async () => localAIFixture),
     apps: vi.fn(async () => appsFixture),
     setAppAccess: vi.fn(async () => appsFixture),
+    setAppControl: vi.fn(async () => ({ ...appsFixture, control: true })),
     launchApp: vi.fn(async () => ({
       status: "ok" as const,
       reason_code: null,

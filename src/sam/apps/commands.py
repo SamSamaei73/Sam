@@ -93,6 +93,10 @@ ALIASES: dict[str, str] = {
     "پیش‌نمایش": "Preview",
     "مرورگر": "Safari",
     "ترمینال": "Terminal",
+    "اسپاتیفای": "Spotify",
+    "وی‌اس کد": "Visual Studio Code",
+    "وی‌اس‌کد": "Visual Studio Code",
+    "تکست ادیت": "TextEdit",
 }
 PLACE_ALIASES: dict[str, str] = {
     "دانلودها": "Downloads",

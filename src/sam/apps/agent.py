@@ -8,10 +8,10 @@ unchanged. Guests never reach this wrapper (the guest agent is separate).
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from sam.agent.models import AgentRequest, AgentResponse, ExecutionStatus
-from sam.apps.commands import AppCommandRouter
 from sam.apps.service import AppActionResult
 
 _OUTCOMES = {
@@ -28,6 +28,8 @@ def activity_entry(result: AppActionResult) -> tuple[str, str]:
     Finder"); the PermissionEngine audit keeps the raw decision evidence."""
 
     app = result.app_name or "app"
+    if result.action:
+        return f"{app}: {result.action}", _OUTCOMES.get(result.status, result.status)
     if result.status == "ok":
         label = (
             f"Opened {result.target_label} in {app}"
@@ -53,11 +55,17 @@ APP_CAPABILITY_NOTE = (
 
 class AppCommandAgent:
     def __init__(
-        self, inner: Any, router: AppCommandRouter, record: Any | None = None
+        self,
+        inner: Any,
+        router: Any,
+        record: Any | None = None,
+        *,
+        note: Callable[[], str] | None = None,
     ) -> None:
         self.inner = inner
         self.router = router
         self.record = record
+        self.note = note
 
     def execute(
         self,
@@ -82,7 +90,13 @@ class AppCommandAgent:
 
         extra: dict[str, Any] = {}
         if accepts_context(self.inner):
-            extra["context"] = [*(context or ()), APP_CAPABILITY_NOTE]
+            note = APP_CAPABILITY_NOTE
+            if self.note is not None:
+                try:
+                    note = self.note()
+                except Exception:
+                    note = APP_CAPABILITY_NOTE
+            extra["context"] = [*(context or ()), note]
         if history is not None:
             extra["history"] = history
         response: AgentResponse = self.inner.execute(

@@ -14,7 +14,7 @@ const MAIN_RS: &str = include_str!("main.rs");
 const CARGO: &str = include_str!("../Cargo.toml");
 const BACKEND_PATHS: &str = include_str!("../../../src/sam/storage/paths.py");
 
-const COMMANDS: [&str; 86] = [
+const COMMANDS: [&str; 87] = [
     "sam_library_list",
     "sam_library_import",
     "sam_library_cancel",
@@ -42,6 +42,7 @@ const COMMANDS: [&str; 86] = [
     "sam_apps_access",
     "sam_apps_launch",
     "sam_apps_place",
+    "sam_apps_control",
     "sam_apps_os_settings",
     "sam_status",
     "sam_chat",

@@ -1226,6 +1226,14 @@ export interface AppsStatus {
   apps: AppEntry[];
   places: Record<string, string>;
   os_permissions: Record<string, string>;
+  control?: boolean;
+  power_user?: boolean;
+  capabilities?: CapabilityEntry[];
+}
+export interface CapabilityEntry {
+  name: string;
+  available: boolean;
+  reason: string | null;
 }
 export interface AppActionResponse extends OperationResult {
   app_name: string | null;

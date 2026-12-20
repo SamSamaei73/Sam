@@ -65,6 +65,11 @@ src = ["src", "tests"]
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
 
+[tool.ruff.lint.per-file-ignores]
+# CDI intent / message / ctypes signature tables read best one row per line.
+"src/sam/cdi/*.py" = ["E501"]
+"tests/test_cdi.py" = ["E501"]
+
 [tool.mypy]
 python_version = "3.12"
 strict = true

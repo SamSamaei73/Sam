@@ -182,6 +182,7 @@ NETWORK_MODULES = {
     "models/providers/gemini.py",  # generativelanguage.googleapis.com
     "models/providers/openrouter.py",  # openrouter.ai, explicit owner configuration
     "models/providers/ollama.py",  # 127.0.0.1:11434 only, on-device Ollama
+    "cdi/vision.py",  # 127.0.0.1:11434 only: on-device screen understanding
     # github.com pinned Ollama release (SHA-256 + Developer ID checked),
     # owner-started only; then 127.0.0.1:11434 only
     "local_ai/runtime.py",
@@ -241,3 +242,9 @@ def test_production_never_selects_test_code_or_fake_adapters(tmp_path: Path) -> 
     assert career._submitter is None and career._email is None
     assert career.attempts.durable
     sam.stop()
+
+
+def test_cdi_screen_understanding_never_leaves_the_mac() -> None:
+    from sam.cdi import vision
+
+    assert vision.OLLAMA_CHAT.startswith("http://127.0.0.1:11434/")

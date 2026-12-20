@@ -127,3 +127,31 @@ describe("Activity shows what Sam did; details stay one click away", () => {
     expect(screen.getByText("Language detected")).toBeInTheDocument();
   });
 });
+
+describe("In-app control (CDI)", () => {
+  it("turns control on through the trusted bridge and shows live capabilities", async () => {
+    const status = {
+      ...appsFixture,
+      control: false,
+      power_user: false,
+      capabilities: [
+        { name: "spotify.playback", available: true, reason: null },
+        { name: "keyboard.type", available: false, reason: "os_permission" },
+      ],
+    };
+    const bridge = mockBridge({
+      apps: vi.fn(async () => status),
+      setAppControl: vi.fn(async () => ({ ...status, control: true })),
+    });
+    renderApp(bridge);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Permissions" }));
+    const toggle = await screen.findByRole("checkbox", { name: /Let Sam control allowed apps/ });
+    expect(screen.getByRole("checkbox", { name: /Power User mode/ })).toBeDisabled();
+    expect(screen.getByText("Spotify play / pause / skip")).toBeInTheDocument();
+    expect(screen.getByText("needs macOS permission")).toBeInTheDocument();
+    await user.click(toggle);
+    expect(bridge.setAppControl).toHaveBeenCalledWith({ control: true });
+    expect(await screen.findByRole("checkbox", { name: /Power User mode/ })).toBeEnabled();
+  });
+});

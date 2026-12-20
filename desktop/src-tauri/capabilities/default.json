@@ -52,6 +52,7 @@
     "allow-sam-apps-access",
     "allow-sam-apps-launch",
     "allow-sam-apps-place",
+    "allow-sam-apps-control",
     "allow-sam-apps-os-settings",
     "allow-sam-speak",
     "allow-sam-local-speak",

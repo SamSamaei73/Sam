@@ -60,6 +60,7 @@ const METHODS = [
   "setAppAccess",
   "launchApp",
   "setPlace",
+  "setAppControl",
   "openOsSettings",
   "playSamSpeech",
   "stopSamSpeech",

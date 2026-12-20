@@ -52,6 +52,9 @@ CHOICES: dict[str, tuple[str, ...]] = {
     # add one temporary language to the current conversation (never saved).
     "language.default": ("auto", "en", "fa"),
     "language.allow_temporary": ("on", "off"),
+    # CDI: in-app control (mouse/keyboard/playback) and Power User mode.
+    "apps.control": ("off", "on"),
+    "apps.power_user": ("off", "on"),
     # Local AI: where Sam's language model runs, and which on-device model.
     "model.routing_mode": ("auto", "cloud_best", "local_private", "offline_only"),
     "model.local_model": (

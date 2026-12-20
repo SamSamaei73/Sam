@@ -359,6 +359,9 @@ export function demoBridge(): SamBridge {
         confirmation_id: null,
       };
     },
+    async setAppControl() {
+      return { available: false, apps: [], places: {}, os_permissions: {} };
+    },
     async setPlace() {
       return { available: false, apps: [], places: {}, os_permissions: {} };
     },

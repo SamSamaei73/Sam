@@ -105,6 +105,8 @@ export const tauriBridge: SamBridge = {
   launchApp: (bundleId, confirmationId) =>
     call("sam_apps_launch", { bundleId, confirmationId: confirmationId ?? null }),
   setPlace: (name, path) => call("sam_apps_place", { name, path }),
+  setAppControl: (change) =>
+    call("sam_apps_control", { control: change.control ?? null, powerUser: change.powerUser ?? null }),
   openOsSettings: (permission) => call("sam_apps_os_settings", { permission }),
   setLanguageSettings: (defaultLanguage, allowTemporary) =>
     call("sam_language_set", { defaultLanguage, allowTemporary }),

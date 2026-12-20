@@ -4,5 +4,7 @@
 <dict>
   <key>NSMicrophoneUsageDescription</key>
   <string>Sam uses the microphone when you enable Listen for Sam or press Talk to Sam. Wake detection and owner verification happen on this Mac. Recordings are not saved.</string>
+  <key>NSAppleEventsUsageDescription</key>
+  <string>Sam controls only the apps you allow in Settings, for example to play or pause Spotify when you ask.</string>
 </dict>
 </plist>

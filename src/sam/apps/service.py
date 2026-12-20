@@ -48,6 +48,8 @@ class AppActionResult:
     app_name: str | None = None
     target_label: str | None = None
     confirmation_id: str | None = None
+    # CDI in-app actions: the grouped, user-facing step ("Paused playback").
+    action: str | None = None
 
 
 class AppControl:
@@ -70,6 +72,8 @@ class AppControl:
         self.principal = principal
         self.clock = clock
         self._seq = 0
+        # Called after the owner changes an app's access (CDI resyncs grants).
+        self.listeners: list[Callable[[], None]] = []
 
     # ------------------------------------------------------------ access
 
@@ -99,8 +103,47 @@ class AppControl:
     def set_access(self, bundle_id: str, state: AccessState | None) -> None:
         self.store.set_state(bundle_id, state)
         self.sync_grants()
+        for listener in self.listeners:
+            listener()
 
     # ------------------------------------------------------------ action
+
+    def authorize(
+        self,
+        bundle_id: str,
+        verb: str,
+        *,
+        confirmation_id: str | None = None,
+    ) -> AppActionResult:
+        """PermissionEngine decision for one in-app step that rides on the
+        app's own grant (e.g. Spotify playback): same scope as opening the
+        app, but the confirmation is bound to ``"<App>: <verb>"`` so an
+        approval for one step can never be replayed for another."""
+
+        app = self.catalog.get(bundle_id)
+        if app is None:
+            return AppActionResult("not_found", bundle_id, action=verb)
+        request = PermissionRequest(
+            principal=self.principal,
+            action=PermissionAction.EXECUTE,
+            resource=PermissionResource.APPLICATION,
+            scope=app_scope(bundle_id),
+            reason=f"{app.name}: {verb}",
+            target=f"{app.name}: {verb}",
+        )
+        decision = self.engine.evaluate(request, confirmation_id=confirmation_id)
+        if decision.outcome is DecisionOutcome.CONFIRM_REQUIRED:
+            record = decision.confirmation
+            return AppActionResult(
+                "confirmation_required",
+                bundle_id,
+                app.name,
+                confirmation_id=record.confirmation_id if record else None,
+                action=verb,
+            )
+        if decision.outcome is not DecisionOutcome.ALLOW:
+            return AppActionResult("denied", bundle_id, app.name, action=verb)
+        return AppActionResult("ok", bundle_id, app.name, action=verb)
 
     def launch(
         self,
