@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-sam-local-ai-test"
+description = "Enables the sam_local_ai_test command without any pre-configured scope."
+commands.allow = ["sam_local_ai_test"]
+
+[[permission]]
+identifier = "deny-sam-local-ai-test"
+description = "Denies the sam_local_ai_test command without any pre-configured scope."
+commands.deny = ["sam_local_ai_test"]

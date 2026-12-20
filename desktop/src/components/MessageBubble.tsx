@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { Direction, ResponseLanguage } from "../bridge/types";
+import type { Citation, Direction, ResponseLanguage } from "../bridge/types";
 import { detectLanguage, directionFor, splitSegments } from "../lib/language";
 import { useSam } from "../state";
 
@@ -13,6 +13,24 @@ export interface ChatMessage {
   /** Backend-chosen presentation language; detected from the text if absent. */
   language?: ResponseLanguage | null;
   direction?: Direction | null;
+  /** Knowledge Library sources: shown here and in History, never read aloud. */
+  citations?: Citation[];
+}
+
+/** "Field Manual.pdf — page 3": the document and page the backend cited. */
+export function citationLabel(citation: Citation): string {
+  return citation.page !== null ? `${citation.document} — page ${citation.page}` : citation.document;
+}
+
+export function Sources({ citations }: { citations?: Citation[] }) {
+  if (!citations || citations.length === 0) return null;
+  return (
+    <ul className="sources" aria-label="Sources" dir="auto">
+      {citations.map((citation, index) => (
+        <li key={`${citation.resource_id}-${citation.page ?? "x"}-${index}`}>{citationLabel(citation)}</li>
+      ))}
+    </ul>
+  );
 }
 
 /**
@@ -77,6 +95,7 @@ export function MessageBubble({ message, tools }: { message: ChatMessage; tools?
         {message.source === "voice" ? " · voice" : ""}
       </span>
       <MessageText message={message} />
+      <Sources citations={message.citations} />
       {message.status === "failed" && message.referenceId ? (
         <span className="message-meta">Reference: {message.referenceId}</span>
       ) : null}

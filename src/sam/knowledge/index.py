@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass
 from threading import RLock
 from typing import Protocol
@@ -55,6 +56,7 @@ class KnowledgeIndex(Protocol):
         resource_id: str | None,
         query: str,
         limit: int,
+        resource_ids: Iterable[str] | None = None,
     ) -> tuple[IndexMatch, ...]: ...
 
 
@@ -107,7 +109,9 @@ class InMemoryLexicalIndex:
         resource_id: str | None,
         query: str,
         limit: int,
+        resource_ids: Iterable[str] | None = None,
     ) -> tuple[IndexMatch, ...]:
+        scope = set(resource_ids) if resource_ids is not None else None
         query_tokens = _tokenize(query)
         if not query_tokens:
             return ()
@@ -121,6 +125,8 @@ class InMemoryLexicalIndex:
             if collection_id is not None and entry.collection_id != collection_id:
                 continue
             if resource_id is not None and entry.resource_id != resource_id:
+                continue
+            if scope is not None and entry.resource_id not in scope:
                 continue
             counts = Counter(entry.tokens)
             score = sum(counts[token] for token in query_set)

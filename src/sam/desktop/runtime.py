@@ -27,8 +27,10 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from threading import RLock
+from typing import cast
 
 from sam.agent.core import AgentCore
+from sam.apps.service import AppControl
 from sam.career.attempts import AttemptStore, ExternalAction
 from sam.career.audit import InMemoryCareerAuditSink
 from sam.career.readiness import ExternalActionReadiness
@@ -40,10 +42,16 @@ from sam.desktop.conversation import VoiceConversationStore
 from sam.desktop.identity import DesktopVoiceIdentity
 from sam.knowledge.audit import InMemoryKnowledgeAuditSink
 from sam.knowledge.engine import KnowledgeEngine
-from sam.knowledge.index import InMemoryLexicalIndex
-from sam.knowledge.store import InMemoryKnowledgeStore, KnowledgeStore
+from sam.knowledge.hybrid_index import HybridKnowledgeIndex, SQLiteVectorStore
+from sam.knowledge.store import (
+    InMemoryKnowledgeStore,
+    KnowledgeStore,
+    OriginalFileStore,
+)
 from sam.language.hint import HintedTranscriptionProvider
+from sam.language.lock import LanguageLock
 from sam.language.policy import LanguagePolicy, LanguagePreference
+from sam.local_ai.runtime import LocalAIRuntime
 from sam.mcp.registry import MCPRegistryAdmin, MCPRegistryReader
 from sam.memory.engine import MemoryEngine
 from sam.memory.store import InMemoryMemoryStore, MemoryStore
@@ -131,6 +139,7 @@ from sam.voice.wake import WakeRateLimiter
 from sam.voice_identity.providers import SpeakerEmbeddingProvider
 from sam.voice_identity.store import VoiceProfileStore
 from sam.voice_local.install import VoiceModelInstaller, required_models
+from sam.voice_local.neural_tts import TinyAvaEngine
 
 LOCAL_PRINCIPAL = Principal(kind=PrincipalKind.USER, id="local-user")
 KNOWLEDGE_COLLECTION = "default"
@@ -190,6 +199,7 @@ class DesktopRuntime:
         voice_readiness: str = "disabled",
         voice_installer: VoiceModelInstaller | None = None,
         step_up_writer: Callable[[str], None] | None = None,
+        neural_voice: TinyAvaEngine | None = None,
     ) -> None:
         self.settings = settings
         # Phase 17: durable state (None = in-memory development / tests) and
@@ -205,13 +215,22 @@ class DesktopRuntime:
         self.voice_readiness = voice_readiness
         self.voice_installer = voice_installer
         self._step_up_writer = step_up_writer
-        self.owner_settings: OwnerSettingsStore = (
-            durable.owner_settings if durable is not None else InMemoryOwnerSettings()
+        from sam.desktop.voice_mode import owner_settings_for
+
+        self.voice_identity_mode = settings.voice_identity_mode
+        self.owner_settings: OwnerSettingsStore = owner_settings_for(
+            settings.voice_identity_mode,
+            durable.owner_settings if durable is not None else InMemoryOwnerSettings(),
         )
         self.principal = LOCAL_PRINCIPAL
         self.agent = agent
         self._agent_configured = agent_configured
         self.model_router = model_router
+        # Sam-managed on-device AI runtime (desktop app only; never in tests
+        # unless a composition supplies one).
+        self.local_ai: LocalAIRuntime | None = (
+            LocalAIRuntime() if settings.local_ai_enabled else None
+        )
         self.model_settings = model_settings
         self.mcp_registry = mcp_registry
         self.clock = clock
@@ -234,7 +253,26 @@ class DesktopRuntime:
         # record that fails validation BLOCKS startup (fail closed); there is
         # never a silent fallback to empty state for durable data.
         repos = _repositories(durable, self.startup)
-        knowledge_index = InMemoryLexicalIndex()
+        # Knowledge Library index: hybrid BM25 + LOCAL semantic vectors when
+        # the verified embedding model is installed (never a network service),
+        # keyword-only otherwise. Vectors persist next to the chunks.
+        embedder = None
+        if settings.knowledge_embeddings == "auto":
+            from sam.knowledge.embeddings_local import LocalE5Embedder
+
+            embedder = LocalE5Embedder()
+        vector_store = (
+            SQLiteVectorStore(durable.db)
+            if durable is not None and isinstance(repos.knowledge, SQLiteKnowledgeStore)
+            else None
+        )
+        knowledge_index = HybridKnowledgeIndex(embedder, vector_store)
+        self.knowledge_index = knowledge_index
+        self.knowledge_scope: tuple[str, ...] | None = None
+        from sam.desktop.voice_stream import VoiceStreams
+
+        self.voice_streams = VoiceStreams(self)
+        self.knowledge_vectors = vector_store
         if isinstance(repos.knowledge, SQLiteKnowledgeStore):
             rebuild_index(repos.knowledge, knowledge_index)
         self.knowledge = KnowledgeEngine(
@@ -243,7 +281,11 @@ class DesktopRuntime:
             permission_engine=self.permissions,
             audit_sink=InMemoryKnowledgeAuditSink(),
             clock=clock,
+            originals=_knowledge_originals(durable, repos.knowledge),
         )
+        # Nothing outlives its document: drop files of documents deleted
+        # while a previous run was interrupted.
+        self.knowledge.sweep_originals()
         # Professional Intelligence (Phase 14): a SEPARATE domain from Memory and
         # Knowledge. In-memory only; model candidate extraction (optional, untrusted)
         # goes through the Phase 13 router, so its privacy and cost policy apply.
@@ -299,7 +341,14 @@ class DesktopRuntime:
         )
         self.activity = ActivityLog()
         self._step_up_failures: dict[str, tuple[int, datetime]] = {}
-        self.language = LanguagePolicy()
+        self.language = LanguagePolicy(
+            lock=LanguageLock(
+                allow_temporary=lambda: (
+                    self.owner_settings.choice("language.allow_temporary") != "off"
+                )
+            ),
+            owner_default=lambda: self.owner_settings.choice("language.default"),
+        )
         self._step_up_lock = RLock()
 
         self.voice_boundary: VoiceAgentBoundary | None = None
@@ -373,10 +422,24 @@ class DesktopRuntime:
                     languages = openrouter_speech_languages(profile.provider_model)
                 elif profile.provider_id == GEMINI_PROVIDER_ID:
                     languages = frozenset({"fa"})
+                elif profile.provider_id == "elevenlabs":
+                    from sam.tts.elevenlabs import elevenlabs_languages
+
+                    languages = elevenlabs_languages(profile.provider_model)
+                elif profile.provider_id == "azure-speech":
+                    from sam.tts.azure import AZURE_VOICES
+
+                    tag = AZURE_VOICES.get(profile.provider_voice_reference, "")
+                    languages = frozenset({tag.split("-")[0]} - {""})
                 else:
                     languages = frozenset({"en"})
                 self.speech_profile_languages[profile.profile_id] = languages
 
+        # On-device neural voice (Persian Mana / English Maya). Loaded lazily;
+        # available only once the owner installed the verified model.
+        self.neural_voice: TinyAvaEngine | None = neural_voice
+        if neural_voice is None and settings.local_neural_voice == "auto":
+            self.neural_voice = TinyAvaEngine()
         from sam.desktop.speech import SamSpeechService
 
         self.sam_speech = SamSpeechService(self)
@@ -387,7 +450,53 @@ class DesktopRuntime:
             self.startup.recovery.update(self.career.recover_after_restart())
         self.startup.done(StartupPhase.REPOSITORY_INIT)
         bootstrap_grants(self)
+        self.app_control: AppControl | None = None
+        if settings.app_control_enabled:
+            self._compose_app_control()
         self.startup.done(StartupPhase.SECURITY_BOUNDARY_INIT)
+
+    def _compose_app_control(self) -> None:
+        """Owner-approved app control: APPLICATION grants come only from the
+        owner's per-app decisions; app commands are intercepted before any
+        model and decided by the PermissionEngine."""
+
+        from sam.apps.access import InMemoryAppAccessStore, SQLiteAppAccessStore
+        from sam.apps.agent import AppCommandAgent
+        from sam.apps.catalog import AppCatalog
+        from sam.apps.commands import AppCommandRouter
+        from sam.apps.launcher import MacLauncher
+        from sam.models.models import ProviderId
+        from sam.models.providers.ollama import OllamaLocalProvider
+
+        store = (
+            SQLiteAppAccessStore(self.durable.db)
+            if self.durable is not None
+            else InMemoryAppAccessStore()
+        )
+        self.app_control = AppControl(
+            engine=self.permissions,
+            grants=self.grants,
+            store=store,
+            catalog=AppCatalog(),
+            launcher=MacLauncher(),
+            principal=self.principal,
+            clock=self.clock,
+        )
+        self.app_control.sync_grants()
+        local = (
+            self.model_router.provider_object(ProviderId.OLLAMA_LOCAL)
+            if self.model_router is not None
+            else None
+        )
+        proposer = (
+            local.propose_app_action if isinstance(local, OllamaLocalProvider) else None
+        )
+        self.app_commands = AppCommandRouter(self.app_control, proposer)
+        # Same execute() contract as AgentCore (duck-typed agent sink).
+        self.agent = cast(
+            "AgentCore",
+            AppCommandAgent(self.agent, self.app_commands, self.activity.add),
+        )
 
     # ---------------------------------------------------------- phase 17
 
@@ -592,6 +701,20 @@ class _Repositories:
     attempts: AttemptStore | None
 
 
+def _knowledge_originals(
+    durable: DurableState | None, store: KnowledgeStore
+) -> OriginalFileStore | None:
+    """Sam-owned copies of imported documents, next to the database
+    (``<data dir>/knowledge/files``), only when Knowledge itself is durable."""
+
+    if durable is None or not isinstance(store, SQLiteKnowledgeStore):
+        return None
+
+    from sam.storage.originals import SamOriginalFiles
+
+    return SamOriginalFiles(durable.data_dir / "knowledge" / "files")
+
+
 def _repositories(
     durable: DurableState | None, startup: StartupReport
 ) -> _Repositories:
@@ -759,6 +882,13 @@ def bootstrap_grants(runtime: DesktopRuntime) -> None:
         PermissionAction.READ,
         PermissionScope.identifier(f"{coll}:retrieve"),
     )
+    # Knowledge Library details/preview: the owner reading one of their own
+    # documents (LOW). Deletion keeps its HIGH, always-confirmed policy.
+    grant(
+        PermissionResource.KNOWLEDGE,
+        PermissionAction.READ,
+        PermissionScope.from_path(coll),
+    )
     grant(
         PermissionResource.KNOWLEDGE,
         PermissionAction.DELETE,
@@ -836,6 +966,107 @@ def bootstrap_grants(runtime: DesktopRuntime) -> None:
                     PermissionScope(segments=(profile.provider_id, profile.profile_id)),
                     always_confirm=True,
                 )
+
+
+PREMIUM_SPEECH_PROFILE = "sam_premium"
+
+
+class AzureRegionSource:
+    """The owner's Azure Speech region (closed list), read at request time."""
+
+    def __init__(self) -> None:
+        self.reader: Callable[[str], str | None] | None = None
+
+    def __call__(self) -> str | None:
+        from sam.tts.azure import AZURE_REGIONS
+
+        if self.reader is None:
+            return None
+        try:
+            value = self.reader("voice.azure_region")
+        except Exception:
+            return None
+        return value if value in AZURE_REGIONS else None
+
+
+AZURE_SPEECH_PROFILES = {
+    "sam_azure_fa_dilara": "fa-IR-DilaraNeural",
+    "sam_azure_fa_farid": "fa-IR-FaridNeural",
+    "sam_azure_en_ava": "en-US-AvaNeural",
+}
+
+
+def azure_speech_from_settings(
+    settings: Settings, region: Callable[[], str | None]
+) -> tuple[SpeechSynthesisProvider, list[TrustedVoiceProfile]] | None:
+    """The optional Azure voices — or ``None`` without the owner's Keychain
+    key. Voices and the model come from this fixed table only."""
+
+    from sam.tts.azure import AZURE_MODEL, AZURE_PROVIDER_ID, AzureSpeechProvider
+    from sam.tts.credentials import azure_credentials_from_settings
+
+    if settings.azure_speech_key is None:
+        return None
+    profiles = [
+        TrustedVoiceProfile(
+            profile_id=profile_id,
+            provider_id=AZURE_PROVIDER_ID,
+            provider_voice_reference=voice,
+            provider_model=AZURE_MODEL,
+        )
+        for profile_id, voice in AZURE_SPEECH_PROFILES.items()
+    ]
+    ref = TTSCredentialReference(
+        provider_id=AZURE_PROVIDER_ID, credential_id="azure-speech-main"
+    )
+    provider = AzureSpeechProvider(
+        credentials=azure_credentials_from_settings(settings, ref),
+        credential_reference=ref,
+        region=region,
+    )
+    return provider, profiles
+
+
+def elevenlabs_speech_from_settings(
+    settings: Settings,
+) -> tuple[SpeechSynthesisProvider, TrustedVoiceProfile] | None:
+    """The optional premium voice — or ``None``. Needs the owner's Keychain
+    key; the voice id and model come only from trusted local configuration."""
+
+    from sam.tts.credentials import elevenlabs_credentials_from_settings
+    from sam.tts.elevenlabs import (
+        ELEVENLABS_ALLOWED_MODELS,
+        ELEVENLABS_DEFAULT_VOICE,
+        ELEVENLABS_PROVIDER_ID,
+        ElevenLabsProvider,
+        is_voice_id,
+    )
+
+    if settings.elevenlabs_api_key is None:
+        return None
+    voice = (settings.elevenlabs_voice_id or ELEVENLABS_DEFAULT_VOICE).strip()
+    if (
+        not is_voice_id(voice)
+        or settings.elevenlabs_model not in ELEVENLABS_ALLOWED_MODELS
+    ):
+        return None
+    try:
+        profile = TrustedVoiceProfile(
+            profile_id=PREMIUM_SPEECH_PROFILE,
+            provider_id=ELEVENLABS_PROVIDER_ID,
+            provider_voice_reference=voice,
+            provider_model=settings.elevenlabs_model,
+        )
+    except ValueError:
+        return None
+    ref = TTSCredentialReference(
+        provider_id=ELEVENLABS_PROVIDER_ID, credential_id="elevenlabs-main"
+    )
+    provider = ElevenLabsProvider(
+        credentials=elevenlabs_credentials_from_settings(settings, ref),
+        credential_reference=ref,
+    )
+    return provider, profile
 
 
 def fish_speech_from_settings(
@@ -954,6 +1185,7 @@ def build_desktop_runtime(
     wake_transcriber: TranscriptionProvider | None = None,
     voice_installer: VoiceModelInstaller | None = None,
     step_up_writer: Callable[[str], None] | None = None,
+    neural_voice: TinyAvaEngine | None = None,
 ) -> DesktopRuntime:
     """Compose the runtime from trusted configuration.
 
@@ -966,6 +1198,7 @@ def build_desktop_runtime(
 
     extra_speech_providers: list[SpeechSynthesisProvider] = []
     local_wake = wake_transcriber
+    azure_region = AzureRegionSource()
     if speech_provider is None and speech_profiles is None:
         configured = openrouter_speech_from_settings(settings)
         if configured is None:
@@ -987,6 +1220,24 @@ def build_desktop_runtime(
                 speech_provider = gemini_provider
             else:
                 extra_speech_providers.append(gemini_provider)
+        azure = azure_speech_from_settings(settings, azure_region)
+        if azure is not None:
+            azure_provider, azure_profiles = azure
+            existing = list(speech_profiles.list_profiles()) if speech_profiles else []
+            speech_profiles = TrustedVoiceProfiles([*existing, *azure_profiles])
+            if speech_provider is None:
+                speech_provider = azure_provider
+            else:
+                extra_speech_providers.append(azure_provider)
+        premium = elevenlabs_speech_from_settings(settings)
+        if premium is not None:
+            premium_provider, premium_profile = premium
+            existing = list(speech_profiles.list_profiles()) if speech_profiles else []
+            speech_profiles = TrustedVoiceProfiles([*existing, premium_profile])
+            if speech_provider is None:
+                speech_provider = premium_provider
+            else:
+                extra_speech_providers.append(premium_provider)
     voice_readiness = "ready" if speaker_embedder is not None else "disabled"
     if (
         speaker_embedder is None
@@ -1005,7 +1256,7 @@ def build_desktop_runtime(
             speaker_embedder = stack.embedder
             profile_store = stack.store
             transcription_provider = stack.transcriber
-            local_wake = stack.transcriber
+            local_wake = stack.wake_transcriber
             voice_readiness = "ready"
         else:
             voice_readiness = local_voice_readiness(settings)
@@ -1020,6 +1271,7 @@ def build_desktop_runtime(
                 required_models(settings),
                 installed=voice_readiness != "models_missing",
             )
+    raw_transcriber = transcription_provider
     if transcription_provider is not None:
         # Lets the user's language preference nudge the recognizer, per request.
         transcription_provider = HintedTranscriptionProvider(transcription_provider)
@@ -1048,13 +1300,23 @@ def build_desktop_runtime(
         voice_readiness=voice_readiness,
         voice_installer=voice_installer,
         step_up_writer=step_up_writer,
+        neural_voice=neural_voice,
     )
+    # The Azure region is an owner choice (closed list), read per request.
+    azure_region.reader = runtime.owner_settings.choice
     # Wake detection needs owner identity too: without it no turn could ever
-    # be verified, so there is nothing to wake for.
-    if runtime.identity is not None:
+    # be verified, so there is nothing to wake for. Development Voice Test Mode
+    # needs only the local recognizer (identity is bypassed, visibly).
+    if runtime.identity is not None or (
+        local_wake is not None and settings.voice_identity_mode == "development_bypass"
+    ):
         runtime.wake_transcriber = local_wake
         if runtime.owner_settings.voice_activation():
             runtime.warm_wake_recognizer()
+    # Language lock: local recognizers may only choose an allowed language.
+    for recognizer in (raw_transcriber, local_wake):
+        if recognizer is not None and hasattr(recognizer, "language_chooser"):
+            recognizer.language_chooser = runtime.language.lock.choose_stt_language
     return runtime
 
 
@@ -1068,6 +1330,10 @@ __all__ = [
     "bootstrap_identity",
     "build_desktop_runtime",
     "PERSIAN_SPEECH_PROFILE",
+    "AZURE_SPEECH_PROFILES",
+    "AzureRegionSource",
+    "azure_speech_from_settings",
+    "elevenlabs_speech_from_settings",
     "fish_speech_from_settings",
     "gemini_speech_from_settings",
     "openrouter_speech_from_settings",

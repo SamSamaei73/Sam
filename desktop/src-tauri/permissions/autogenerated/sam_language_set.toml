@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-sam-language-set"
+description = "Enables the sam_language_set command without any pre-configured scope."
+commands.allow = ["sam_language_set"]
+
+[[permission]]
+identifier = "deny-sam-language-set"
+description = "Denies the sam_language_set command without any pre-configured scope."
+commands.deny = ["sam_language_set"]

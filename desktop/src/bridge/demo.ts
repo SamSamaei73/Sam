@@ -9,8 +9,11 @@ import { BridgeError, type SamBridge } from "./bridge";
 import { detectLanguage, directionFor } from "../lib/language";
 import { bytesToBase64, encodeWav } from "../lib/wav";
 import type {
+  LocalAIStatus,
+  LanguageStatus,
   ActivityItem,
   IdentityStatus,
+  VoiceLabResponse,
   VoiceModelsInfo,
   VoiceSetupState,
   ProviderPreferences,
@@ -27,6 +30,8 @@ import type {
   ProSource,
   ProTask,
   ResourceInfo,
+  LibraryItem,
+  ReasoningMode,
 } from "./types";
 
 const empty = {
@@ -70,6 +75,41 @@ function demoTone(): string {
   }
   return bytesToBase64(encodeWav(samples, rate));
 }
+
+let demoLocal: LocalAIStatus = {
+  available: true,
+  runtime: "running",
+  runtime_name: "Ollama",
+  runtime_version: "0.40.25",
+  install_progress: null,
+  mode: "auto",
+  on_device: false,
+  active_model: "qwen3.5:4b",
+  chosen_model: "auto",
+  free_disk_gb: 700,
+  memory_gb: 24,
+  models: [],
+};
+
+let demoLanguage: LanguageStatus = {
+  allowed: ["en", "fa"],
+  default_language: "auto",
+  allow_temporary: true,
+  active_language: null,
+  temporary_language: null,
+  temporary_language_name: null,
+};
+
+const demoVoiceLab: VoiceLabResponse = {
+  options: [
+    { voice_id: "macos-samantha", language: "en", provider: "macOS", voice: "Samantha", location: "local",
+      cost: "local_free", state: "ready", selected: true, in_use: true },
+    { voice_id: "tiny-ava-mana", language: "fa", provider: "tiny-ava (on this Mac)", voice: "Mana", location: "local",
+      cost: "local_free", state: "not_installed", selected: true, in_use: false },
+  ],
+  region: null, regions: [], external_approved: false, enabled: false, install_state: "idle",
+  attribution: "Powered by tiny-ava (Mehdi Allahyari / OncillaAI), CC BY 4.0",
+};
 
 export function demoBridge(): SamBridge {
   const fixture = fixtureFromUrl();
@@ -159,6 +199,45 @@ export function demoBridge(): SamBridge {
     routing_mode: "auto",
     paid_fallback: "off",
     max_provider_attempts: 2,
+    reasoning_mode: reasoning.mode,
+    reasoning_modes: [
+      { mode: "fast", model: "Claude Haiku 5.5", effort: "low", backup_model: null, available: true },
+      { mode: "balanced", model: "Claude Opus 5.5", effort: "medium", backup_model: "Claude Sonnet 5.5", available: true },
+      { mode: "deep", model: "Claude Opus 5.5", effort: "high", backup_model: "Claude Sonnet 5.5", available: true },
+    ],
+    reasoning_provider: "Claude subscription",
+    cost_class: "subscription",
+    last_served_model: null,
+  });
+  const reasoning: { mode: ReasoningMode } = { mode: "balanced" };
+  const library: LibraryItem[] = [
+    {
+      item_id: "res-demo-1",
+      resource_id: "res-demo-1",
+      job_id: null,
+      title: "Quillfeather Field Manual.pdf",
+      file_type: "pdf",
+      size_bytes: 184_320,
+      added_at: iso(),
+      state: "ready",
+      progress: null,
+      page_count: 12,
+      image_only_pages: 0,
+      passages: 31,
+      reason_code: null,
+      replaces: null,
+    },
+  ];
+  let libraryScope: string[] | null = null;
+  const libraryView = () => ({
+    ...empty,
+    status: "ok" as const,
+    items: [...library],
+    search_mode: "hybrid" as const,
+    embedding_model: "multilingual-e5-small (local)",
+    embedding_state: "ready" as const,
+    processing: "local" as const,
+    scope: libraryScope,
   });
   // First run: no local voice models, no owner security, nobody enrolled.
   const firstRun = fixture === "firstrun";
@@ -255,6 +334,67 @@ export function demoBridge(): SamBridge {
       return this.samVoiceStatus(language);
     },
     async previewSamVoice() {
+      return { ...empty, status: "ok", speech_id: "demo-preview" };
+    },
+    async voiceLab() {
+      return demoVoiceLab;
+    },
+    async chooseLabVoice() {
+      return demoVoiceLab;
+    },
+    async apps() {
+      return { available: false, apps: [], places: {}, os_permissions: {} };
+    },
+    async setAppAccess() {
+      return { available: false, apps: [], places: {}, os_permissions: {} };
+    },
+    async launchApp() {
+      return {
+        status: "failed" as const,
+        reason_code: "demo",
+        message: "App control isn't available in the demo.",
+        reference_id: null,
+        challenge: null,
+        app_name: null,
+        confirmation_id: null,
+      };
+    },
+    async setPlace() {
+      return { available: false, apps: [], places: {}, os_permissions: {} };
+    },
+    async openOsSettings() {
+      return { available: false, apps: [], places: {}, os_permissions: {} };
+    },
+    async localAI() {
+      return { ...demoLocal };
+    },
+    async installLocalAI() {
+      return { ...demoLocal };
+    },
+    async localModel() {
+      return { ...demoLocal };
+    },
+    async setLocalMode(mode) {
+      demoLocal = { ...demoLocal, mode, on_device: mode === "local_private" || mode === "offline_only" };
+      return { ...demoLocal };
+    },
+    async testLocalAI() {
+      return { status: "ok" as const, reply: "LOCAL OK", model: "qwen3.5:4b", seconds: 1.2, cloud_calls: 0, reason_code: null };
+    },
+    async languageSettings() {
+      return { ...demoLanguage };
+    },
+    async setLanguageSettings(defaultLanguage, allowTemporary) {
+      demoLanguage = { ...demoLanguage, default_language: defaultLanguage, allow_temporary: allowTemporary };
+      return { ...demoLanguage };
+    },
+    async setLabRegion() {
+      return demoVoiceLab;
+    },
+    async installLabVoice() {
+      return demoVoiceLab;
+    },
+    async previewLabVoice() {
       return { ...empty, status: "ok", speech_id: "demo-preview" };
     },
     async playSamSpeech() {
@@ -545,6 +685,58 @@ export function demoBridge(): SamBridge {
       await wait(60);
       return modelsSnapshot();
     },
+    async setReasoningMode(mode) {
+      await wait(60);
+      reasoning.mode = mode;
+      return modelsSnapshot();
+    },
+    async voiceStream() {
+      await wait(60);
+      return { ...empty, status: "ok", speech_ids: [], done: true };
+    },
+    async libraryList() {
+      await wait(80);
+      return libraryView();
+    },
+    async libraryImport({ name, resourceType, contentBase64, replaces }) {
+      await wait(300);
+      const id = `res-${Date.now()}`;
+      if (replaces) {
+        const old = library.findIndex((i) => i.resource_id === replaces);
+        if (old >= 0) library.splice(old, 1);
+      }
+      library.unshift({
+        item_id: id, resource_id: id, job_id: null, title: name, file_type: resourceType,
+        size_bytes: Math.floor((contentBase64.length * 3) / 4), added_at: iso(), state: "ready",
+        progress: null, page_count: resourceType === "pdf" ? 3 : null, image_only_pages: 0,
+        passages: 4, reason_code: null, replaces: replaces ?? null,
+      });
+      log("knowledge", "Document added to the Library", "success");
+      return { ...empty, status: "ok", job_id: null, state: "ready", resource_id: id, duplicate_of: null };
+    },
+    async libraryCancel() { return { ...empty, status: "ok" }; },
+    async libraryDismiss() { return { ...empty, status: "ok" }; },
+    async libraryDetail(resourceId) {
+      await wait(80);
+      const item = library.find((i) => i.resource_id === resourceId) ?? null;
+      return {
+        ...empty, status: item ? "ok" : "failed", item, author: null, language: "en", source: "uploaded",
+        preview: item ? [{ page: 1, section: null, text: "Demo preview of the first page of this document." }] : [],
+      };
+    },
+    async librarySearch(query) {
+      await wait(150);
+      return {
+        ...empty, status: "ok",
+        hits: library.filter((i) => i.state === "ready").slice(0, 2).map((i) => ({
+          resource_id: i.resource_id ?? "", document: i.title, page: i.page_count ? 3 : null, section: null,
+          snippet: `…a passage about "${query}" from ${i.title}…`, relevance: 0.8,
+        })),
+      };
+    },
+    async libraryReindex() { await wait(200); return { ...empty, status: "ok" }; },
+    async libraryFocus(resourceIds) { libraryScope = resourceIds; return libraryView(); },
+    async libraryInstallSearch() { return libraryView(); },
     async setProviderPreferences(input) {
       await wait(120);
       const loosens =

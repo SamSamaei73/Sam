@@ -8,13 +8,15 @@ is stored.
 
 from __future__ import annotations
 
+import inspect
 import secrets
 import weakref
 from collections.abc import Callable, Sequence
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from threading import RLock, Timer
-from typing import Protocol
+from typing import Any, Protocol
 
 from sam.agent.errors import AgentError
 from sam.agent.models import (
@@ -25,7 +27,13 @@ from sam.agent.models import (
     Message,
     MessageRole,
 )
+from sam.desktop.voice_stream import StreamWriter
+from sam.knowledge.grounding import Citation, Grounding, used_citations
+from sam.language.lock import correction_note, language_slip_reply
 from sam.memory.sanitization import looks_like_secret
+from sam.models.adapter import privacy_scope
+from sam.models.models import PrivacyClass
+from sam.models.streaming import stream_text_to
 from sam.permissions.models import Principal
 from sam.voice.models import utc_now
 
@@ -243,6 +251,16 @@ class ConversationAgent(Protocol):
     ) -> AgentResponse: ...
 
 
+def accepts_context(agent: object) -> bool:
+    """Whether an agent takes trusted ``context`` (AgentCore does; simple
+    test doubles and older agents do not, and then simply get none)."""
+
+    try:
+        return "context" in inspect.signature(agent.execute).parameters  # type: ignore[attr-defined]
+    except (AttributeError, TypeError, ValueError):
+        return False
+
+
 class ContextualVoiceAgent:
     """Trusted wrapper used ONLY after the current owner recording verifies."""
 
@@ -253,8 +271,21 @@ class ContextualVoiceAgent:
         principal: Principal,
         conversation_id: str | None,
         generation: int,
+        *,
+        grounder: Callable[[str], Grounding] | None = None,
+        style: str | None = None,
+        stream: Callable[[str], StreamWriter | None] | None = None,
+        language_guard: Callable[[str, str | None], bool] | None = None,
     ) -> None:
         self._agent = agent
+        # True when a reply breaks the active language policy (trusted); gets
+        # the reply and the policy's decided response language.
+        self._language_guard = language_guard
+        self._grounder = grounder
+        self._style = style
+        self._stream = stream
+        self.citations: tuple[Citation, ...] = ()
+        self.streamed = False
         self._store = store
         self._principal = principal
         self._requested_id = conversation_id
@@ -274,19 +305,67 @@ class ContextualVoiceAgent:
             turn = self._store.begin(
                 self._principal, self._requested_id, self._generation
             )
+            # Trusted context only: the fixed voice style policy and, when
+            # relevant, Knowledge passages retrieved under PermissionEngine.
+            grounding = self._grounder(request.message) if self._grounder else None
+            context = [
+                part
+                for part in (self._style, grounding.context if grounding else None)
+                if part
+            ]
+            extra: dict[str, Any] = (
+                {"context": context} if context and accepts_context(self._agent) else {}
+            )
             if turn.history:
-                response = self._agent.execute(
-                    request,
+                extra["history"] = turn.history
+            writer = self._stream(response_language or "en") if self._stream else None
+            privacy = PrivacyClass.PERSONAL if grounding and grounding.context else None
+            with ExitStack() as scopes:
+                if privacy is not None:
+                    scopes.enter_context(privacy_scope(privacy))
+                if writer is not None:
+                    scopes.enter_context(stream_text_to(writer))
+                try:
+                    response = self._agent.execute(
+                        request,
+                        execution_id,
+                        response_language=response_language,
+                        **extra,
+                    )
+                except Exception:
+                    if writer is not None:
+                        writer.abort()
+                    raise
+            if self._language_guard is not None and self._language_guard(
+                response.message, response_language
+            ):
+                # Language lock (every provider): stop streamed speech, then
+                # regenerate ONCE in the active language; never speak the slip.
+                if writer is not None:
+                    writer.abort()
+                    writer = None
+                retry_extra = {k: v for k, v in extra.items()}
+                retry = self._agent.execute(
+                    AgentRequest(
+                        message=request.message + correction_note(response_language)
+                    ),
                     execution_id,
                     response_language=response_language,
-                    history=turn.history,
+                    **retry_extra,
                 )
-            else:
-                response = self._agent.execute(
-                    request,
-                    execution_id,
-                    response_language=response_language,
+                response = (
+                    AgentResponse(
+                        message=language_slip_reply(response_language),
+                        execution_id=response.execution_id,
+                    )
+                    if self._language_guard(retry.message, response_language)
+                    else retry
                 )
+            if grounding is not None and grounding.citations:
+                self.citations = used_citations(response.message, grounding.citations)
+            if writer is not None:
+                writer.complete(response.message)
+                self.streamed = True
             self.conversation_id = self._store.complete(
                 self._principal,
                 turn,

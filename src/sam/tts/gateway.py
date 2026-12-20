@@ -197,6 +197,7 @@ class TTSGateway:
             voice_reference=profile.provider_voice_reference,
             model=profile.provider_model,
             output_format=profile.output_format,
+            speed=request.speed,
         )
         deadline = time.monotonic() + self._timeout
         try:

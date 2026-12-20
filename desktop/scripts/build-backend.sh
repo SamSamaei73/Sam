@@ -29,7 +29,9 @@ KEYRING_REQS="$(mktemp -t sam-backend-keyring)"
 ALL_GROUP="$(mktemp -t sam-backend-group)"
 trap 'rm -f "$REQS" "$KEYRING_REQS" "$ALL_GROUP"' EXIT
 
-SOURCE_PYTHON="$(uv python find --no-project "$PYTHON_VERSION")"
+# --system skips any virtualenv (e.g. the repository .venv); only a uv-managed
+# standalone CPython of the pinned version is acceptable.
+SOURCE_PYTHON="$(uv python find --no-project --system --managed-python "$PYTHON_VERSION")"
 PYTHON_HOME="$(cd "$(dirname "$SOURCE_PYTHON")/.." && pwd)"
 case "$PYTHON_HOME" in
   */uv/python/cpython-"$PYTHON_VERSION"-*) ;;

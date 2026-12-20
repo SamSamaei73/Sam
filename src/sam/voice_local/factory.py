@@ -21,7 +21,11 @@ from sam.voice_local.registry import (
 )
 from sam.voice_local.speaker import SpeechBrainEcapaEmbeddingProvider
 from sam.voice_local.speaker_wespeaker import WeSpeakerEmbeddingProvider
-from sam.voice_local.stt import LocalWhisperTranscriptionProvider
+from sam.voice_local.stt import (
+    WAKE_THREADS,
+    LocalWhisperTranscriptionProvider,
+    conversation_threads,
+)
 
 
 @dataclass(frozen=True)
@@ -29,6 +33,8 @@ class LocalVoiceStack:
     embedder: SpeakerEmbeddingProvider
     store: VoiceProfileStore
     transcriber: TranscriptionProvider
+    # Fast local recognizer used ONLY to check a short clip for "Sam".
+    wake_transcriber: TranscriptionProvider
 
 
 def local_voice_readiness(settings: Settings, model_root: Path | None = None) -> str:
@@ -42,9 +48,11 @@ def local_voice_readiness(settings: Settings, model_root: Path | None = None) ->
     root = model_root or default_model_root()
     speaker = speaker_model(settings.local_speaker_model)
     stt = stt_model(settings.local_stt_model)
+    wake = stt_model(settings.local_wake_model)
     if not (
         verify_model(model_dir(root, speaker), speaker)
         and verify_model(model_dir(root, stt), stt)
+        and verify_model(model_dir(root, wake), wake)
     ):
         return "models_missing"
     try:
@@ -62,9 +70,11 @@ def local_voice_from_settings(
     root = model_root or default_model_root()
     speaker = speaker_model(settings.local_speaker_model)
     stt = stt_model(settings.local_stt_model)
+    wake = stt_model(settings.local_wake_model)
     if not (
         verify_model(model_dir(root, speaker), speaker)
         and verify_model(model_dir(root, stt), stt)
+        and verify_model(model_dir(root, wake), wake)
     ):
         return None  # models are acquired explicitly (sam.voice_local.setup)
     try:
@@ -78,7 +88,12 @@ def local_voice_from_settings(
             else SpeechBrainEcapaEmbeddingProvider(root)
         ),
         store=store,
-        transcriber=LocalWhisperTranscriptionProvider(settings.local_stt_model, root),
+        transcriber=LocalWhisperTranscriptionProvider(
+            settings.local_stt_model, root, cpu_threads=conversation_threads()
+        ),
+        wake_transcriber=LocalWhisperTranscriptionProvider(
+            settings.local_wake_model, root, cpu_threads=WAKE_THREADS
+        ),
     )
 
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import replace
 from threading import RLock
 
@@ -24,6 +25,7 @@ from sam.models.providers.claude_subscription import (
 )
 from sam.models.providers.gemini import GeminiFreeProvider
 from sam.models.providers.grok import GrokProvider
+from sam.models.providers.ollama import OllamaLocalProvider
 from sam.models.providers.openai import OpenAIProvider
 from sam.models.providers.openrouter import OpenRouterProvider
 from sam.models.registry import build_registry
@@ -87,6 +89,8 @@ def build_model_router(
     gemini_transport: httpx.BaseTransport | None = None,
     openrouter_transport: httpx.BaseTransport | None = None,
     claude_runner: Runner = run_bounded,
+    local_transport: httpx.BaseTransport | None = None,
+    reasoning_mode: Callable[[], str | None] | None = None,
 ) -> tuple[ModelRouter, ModelSettingsStore]:
     """Build the router from trusted settings. An OpenRouter key opts in to
     that provider as the default primary, without enabling any paid fallback.
@@ -115,12 +119,14 @@ def build_model_router(
         deployment_mode=settings.deployment_mode,
         openrouter_configured=openrouter_credential is not None,
         openrouter_model=settings.openrouter_model,
+        local_enabled=settings.local_ai_enabled,
     )
     providers: dict[ProviderId, ModelProvider] = {
         ProviderId.CLAUDE_SUBSCRIPTION: ClaudeSubscriptionProvider(
             executable=settings.claude_code_executable,
             runner=claude_runner,
             deployment_mode=settings.deployment_mode,
+            reasoning_mode=reasoning_mode,
         ),
         ProviderId.GEMINI_FREE: GeminiFreeProvider(
             credential,
@@ -133,6 +139,9 @@ def build_model_router(
             openrouter_credential,
             model_id=settings.openrouter_model,
             transport=openrouter_transport,
+        ),
+        ProviderId.OLLAMA_LOCAL: OllamaLocalProvider(
+            transport=local_transport, reasoning_mode=reasoning_mode
         ),
     }
     router = ModelRouter(

@@ -112,7 +112,11 @@ describe("temporary voice conversation context", () => {
     const first = utterance.mock.calls[0]!;
     const followup = utterance.mock.calls[1]!;
     expect(followup[0]).not.toBe(first[0]);
-    expect(followup.slice(1)).toEqual([undefined, "auto", true, CONTEXT_ID]);
+    expect(followup.slice(1, 5)).toEqual([undefined, "auto", true, CONTEXT_ID]);
+    // Each turn gets its own fresh, opaque, single-use speech stream id.
+    expect(followup[5]).toMatch(/^[0-9a-f]{32}$/);
+    expect(first[5]).toMatch(/^[0-9a-f]{32}$/);
+    expect(followup[5]).not.toBe(first[5]);
     expect(bridge.voiceWake).toHaveBeenCalledTimes(1);
     expect(bridge.chat).not.toHaveBeenCalled();
     expect(bridge.decideConfirmation).not.toHaveBeenCalled();

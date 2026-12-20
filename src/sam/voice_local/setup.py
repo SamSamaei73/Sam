@@ -90,6 +90,9 @@ def main(argv: list[str] | None = None) -> int:
     wanted = ([speaker_model(selected)] if args.speaker else []) + (
         [STT_MODELS[args.stt]] if args.stt else []
     )
+    if args.stt and args.stt != "base":
+        # The fast wake-word recognizer is part of the local speech set.
+        wanted.append(STT_MODELS[Settings().local_wake_model])
     if not wanted:
         parser.error("choose --speaker and/or --stt")
     for model in wanted:

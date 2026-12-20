@@ -47,6 +47,7 @@ class IdentityBridge(Bridge):
         agent: Any = None,
         model_router: Any = None,
         model_settings: Any = None,
+        voice_identity_mode: str = "owner_verified",
     ) -> None:
         self.embedder = FakeSpeakerEmbeddingProvider(dimension=DIM)
         self.store = InMemoryVoiceProfileStore()
@@ -63,6 +64,7 @@ class IdentityBridge(Bridge):
             profile_store=self.store,
             step_up=SECRET if with_secret else None,
             clock=self.clock,
+            voice_identity_mode=voice_identity_mode,
         )
 
     def clip(self, voice: Any = OWNER_VOICE, frames: int = 40_000) -> str:
@@ -431,7 +433,11 @@ def test_chat_language_policy_and_unicode_round_trip() -> None:
     assert body["language"] == "fa" and body["direction"] == "rtl"
     assert body["reply"] == "پاسخ: همه‌چیز خوب است"
     assert b.agent.languages == ["fa"]
-    en = b.post("/chat", {"message": "hello"}).json()
+    # Language lock: one short word never switches a Persian conversation...
+    short = b.post("/chat", {"message": "hello"}).json()
+    assert short["language"] == "fa"
+    # ... a real English sentence does.
+    en = b.post("/chat", {"message": "hello, how are you today?"}).json()
     assert en["language"] == "en" and en["direction"] == "ltr"
     forced = b.post("/chat", {"message": "hello", "language": "fa"}).json()
     assert forced["language"] == "fa"
@@ -763,7 +769,15 @@ def test_there_is_no_paid_or_cross_provider_fallback_in_the_desktop_code() -> No
     # The ONLY places these words may appear are the Phase 13 display/preference
     # names: ``paid_fallback: "off"`` (a constant), ``allow_free_fallback`` (an
     # owner preference for FREE providers) and the ``paid_api`` billing label.
-    allowed = ("allow_free_fallback", "paid_fallback", "paid_api", "free_fallback")
+    # ``local_voice_fallback``: a failed PREMIUM voice is replaced by the LOCAL
+    # macOS voice (free, private) — never by another external/paid provider.
+    allowed = (
+        "allow_free_fallback",
+        "paid_fallback",
+        "paid_api",
+        "free_fallback",
+        "local_voice_fallback",
+    )
     scanned = text
     for name in allowed:
         scanned = scanned.replace(name, "")
@@ -771,6 +785,10 @@ def test_there_is_no_paid_or_cross_provider_fallback_in_the_desktop_code() -> No
         assert banned not in scanned, banned
     assert text.count("paid_fallback") <= 2  # only the fixed Literal["off"] field
     assert 'paid_fallback: literal["off"]' in text
+    speech = strip((root / "speech.py").read_text())
+    start = speech.index("def _local_voice_fallback(")
+    body = speech[start : speech.index("\n    def ", start + 1)]
+    assert '"macos-system"' in body and "gateway" not in body
     # Gemini is an OPTIONAL, explicitly configured Persian voice: it may appear
     # only in the runtime's trusted composition, never in a route or request.
     mentions = {

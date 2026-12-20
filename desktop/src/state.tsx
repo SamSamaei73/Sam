@@ -10,7 +10,7 @@ import {
 } from "react";
 import type { SamBridge } from "./bridge/bridge";
 import { BridgeError, toBridgeError } from "./bridge/bridge";
-import type { Challenge, IdentityStatus, OperationResult, StatusResponse, SamVoiceStatus } from "./bridge/types";
+import type { Challenge, IdentityStatus, OperationResult, StatusResponse, SamVoiceOptions, SamVoiceStatus } from "./bridge/types";
 import { translate, type StringKey } from "./i18n/strings";
 import { ConfirmationDialog } from "./components/ConfirmationDialog";
 import { loadPrefs, savePrefs, type Prefs } from "./lib/prefs";
@@ -35,7 +35,7 @@ interface SamContextValue {
   refreshIdentity: () => Promise<void>;
   samVoice: SamVoiceStatus | null;
   refreshSamVoice: () => Promise<void>;
-  setSamVoice: (enabled: boolean, externalApproved?: boolean) => Promise<void>;
+  setSamVoice: (enabled: boolean, externalApproved?: boolean, options?: SamVoiceOptions) => Promise<void>;
   /** Static, reviewed UI text in the chosen interface language. */
   t: (key: StringKey) => string;
   /** Test seam: the audio environment recorders use (defaults to the browser). */
@@ -108,11 +108,11 @@ export function SamProvider({
       if (alive.current && generation === speechGeneration.current) setSamVoiceState(null);
     }
   }, [bridge, speechLanguage]);
-  const setSamVoice = useCallback(async (enabled: boolean, externalApproved = false) => {
+  const setSamVoice = useCallback(async (enabled: boolean, externalApproved = false, options?: SamVoiceOptions) => {
     speechSaving.current = true;
     const generation = ++speechGeneration.current;
     try {
-      const next = await bridge.setSamVoice(enabled, externalApproved, speechLanguage);
+      const next = await bridge.setSamVoice(enabled, externalApproved, speechLanguage, options);
       if (alive.current && generation === speechGeneration.current) setSamVoiceState(next);
     } finally { speechSaving.current = false; }
   }, [bridge, speechLanguage]);

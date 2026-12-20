@@ -45,10 +45,10 @@ MAX_SECTION_TITLE_LENGTH = 300
 MAX_CHUNK_CHARACTERS_LIMIT = 8_000
 MIN_CHUNK_CHARACTERS = 50
 MAX_OVERLAP_CHARACTERS_LIMIT = 4_000
-MAX_CHUNKS_PER_RESOURCE = 5_000
+MAX_CHUNKS_PER_RESOURCE = 12_000
 
-MAX_RESOURCE_SIZE_BYTES = 20_000_000
-MAX_EXTRACTED_TEXT_CHARS = 2_000_000
+MAX_RESOURCE_SIZE_BYTES = 50_000_000
+MAX_EXTRACTED_TEXT_CHARS = 8_000_000
 
 MAX_RETRIEVAL_RESULTS = 50
 MAX_QUERY_LENGTH = 1_000
@@ -107,6 +107,7 @@ class ResourceType(StrEnum):
     MARKDOWN = "markdown"
     JSON = "json"
     CSV = "csv"
+    DOCX = "docx"
 
 
 class ResourceSourceKind(StrEnum):
@@ -203,6 +204,10 @@ class KnowledgeResource(BaseModel):
     checksum: str = Field(min_length=1, max_length=MAX_HASH_LENGTH)
     metadata: DocumentMetadata
     chunk_count: int = Field(ge=0)
+    page_count: int | None = Field(default=None, ge=0)
+    image_only_pages: int = Field(default=0, ge=0)
+    # The document this one replaced (a new version), if any.
+    replaces: str | None = Field(default=None, max_length=MAX_RESOURCE_ID_LENGTH)
     created_at: datetime
     updated_at: datetime
 
@@ -253,6 +258,9 @@ class ParsedDocument(BaseModel):
 
     resource_type: ResourceType
     segments: tuple[ParsedSegment, ...]
+    # Facts the format genuinely provides (None when it does not).
+    page_count: int | None = Field(default=None, ge=0)
+    image_only_pages: int = Field(default=0, ge=0)
 
     @property
     def has_extractable_text(self) -> bool:
@@ -332,6 +340,9 @@ class RetrievalQuery(BaseModel):
     collection_id: str | None = Field(default=None, max_length=MAX_COLLECTION_ID_LENGTH)
     resource_id: str | None = Field(default=None, max_length=MAX_RESOURCE_ID_LENGTH)
     top_k: int = Field(default=10, ge=1, le=MAX_RETRIEVAL_RESULTS)
+    # Owner-selected retrieval scope (a set of documents). A filter applied
+    # inside the index before ranking, never a prompt instruction.
+    resource_ids: tuple[str, ...] | None = Field(default=None, max_length=200)
 
     @field_validator("query", mode="before")
     @classmethod
@@ -361,6 +372,8 @@ class RetrievalResult(BaseModel):
     score: float = Field(ge=0)
     resource: KnowledgeResource
     location: ChunkLocation
+    semantic: float | None = None
+    keyword: float = 0.0
 
 
 # --------------------------------------------------------------------- #
@@ -393,6 +406,8 @@ class KnowledgeErrorCategory(StrEnum):
     RESOURCE_TOO_LARGE = "resource_too_large"
     PARSING_ERROR = "parsing_error"
     EXTRACTION_ERROR = "extraction_error"
+    OCR_REQUIRED = "ocr_required"
+    CANCELLED = "cancelled"
     CHUNKING_ERROR = "chunking_error"
     SECRET_DETECTED = "secret_detected"
     RESOURCE_NOT_FOUND = "resource_not_found"
@@ -602,6 +617,7 @@ class IngestResourceRequest(_RequestBase):
     source_label: str = Field(min_length=1, max_length=MAX_SOURCE_LABEL_LENGTH)
     content: bytes = Field(max_length=MAX_RESOURCE_SIZE_BYTES)
     metadata: DocumentMetadata = Field(default_factory=DocumentMetadata)
+    replaces: str | None = Field(default=None, max_length=MAX_RESOURCE_ID_LENGTH)
 
     @field_validator("collection_id", "name", "source_label", mode="before")
     @classmethod

@@ -1034,3 +1034,76 @@
   color: var(--text);
   border-color: var(--accent);
 }
+
+/* Knowledge Library sources under an answer (never read aloud). */
+.sources {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.8rem;
+  opacity: 0.75;
+}
+.sources li::before {
+  content: "📄 ";
+}
+
+/* Voice Lab */
+.voice-lab { margin-top: 1rem; display: grid; gap: 0.75rem; }
+.voice-lab h5 { margin: 0.25rem 0; font-size: 0.85rem; letter-spacing: 0.04em; opacity: 0.8; }
+.voice-lab-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.4rem; }
+.voice-lab-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; padding: 0.45rem 0.6rem;
+  border-radius: 10px; border: 1px solid rgba(120, 160, 255, 0.14); background: rgba(14, 24, 48, 0.45); }
+.voice-lab-row.selected { border-color: rgba(120, 170, 255, 0.55); }
+.voice-lab-name { font-weight: 600; }
+.state-pill { font-size: 0.72rem; padding: 0.1rem 0.5rem; border-radius: 999px; background: rgba(120, 160, 255, 0.12); }
+.state-pill.cloud { background: rgba(255, 190, 90, 0.14); }
+.state-pill.state-ready, .state-pill.in-use { background: rgba(90, 220, 160, 0.16); }
+.state-pill.state-not_configured, .state-pill.state-needs_region, .state-pill.state-unavailable { opacity: 0.75; }
+
+/* Settings → Language: the language lock */
+.language-lock { margin-top: 18px; display: flex; flex-direction: column; gap: 12px; }
+.language-lock-list { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 8px 18px; }
+.language-lock-list li { display: flex; align-items: center; gap: 6px; }
+.language-lock .select-row { display: flex; align-items: center; gap: 12px; }
+.language-lock .check-row { display: flex; align-items: flex-start; gap: 8px; }
+.language-lock-temp {
+  padding: 8px 12px; border-radius: 10px;
+  background: color-mix(in srgb, #ffd27a 14%, transparent);
+  border: 1px solid color-mix(in srgb, #ffd27a 40%, transparent);
+}
+
+/* Settings → AI Models → Local AI */
+.local-ai { display: flex; flex-direction: column; gap: 14px; }
+.local-ai-runtime { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.local-ai-modes { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.local-ai-mode { display: flex; gap: 8px; align-items: flex-start; }
+.local-ai-models { width: 100%; border-collapse: collapse; font-size: 13px; }
+.local-ai-models th, .local-ai-models td { text-align: start; padding: 6px 8px; border-bottom: 1px solid rgba(255,255,255,0.06); }
+.local-ai-models tr[data-in-use] td { background: rgba(77, 163, 255, 0.06); }
+.local-ai-models .pill { margin-inline-start: 6px; font-size: 11px; padding: 1px 6px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.15); }
+.local-ai-models .pill-live { border-color: rgba(127,233,255,0.5); color: #7fe9ff; }
+.local-ai-actions { display: flex; gap: 6px; justify-content: flex-end; }
+.local-ai-test { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+
+/* Access & Permissions → Applications */
+.apps-access { display: flex; flex-direction: column; gap: 12px; margin: 16px 0; }
+.os-permission { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 10px;
+  border: 1px solid rgba(255, 210, 122, 0.4); background: rgba(255, 210, 122, 0.08); }
+.apps-filter { max-width: 280px; }
+.apps-list, .apps-places { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px;
+  max-height: 420px; overflow: auto; }
+.apps-list li { display: grid; grid-template-columns: 1fr auto auto; gap: 10px; align-items: center; padding: 6px 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06); }
+.apps-state { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; }
+.apps-state-allowed { color: #7fe9ff; }
+.apps-state-confirm_required { color: #ffd27a; }
+.apps-state-not_allowed, .apps-state-unavailable { color: var(--text-muted, #8a94a6); }
+.apps-actions { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+.apps-places li { display: flex; gap: 8px; align-items: center; }
+.apps-place-form { display: flex; gap: 6px; flex-wrap: wrap; }
+.apps-preset { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.os-permission { justify-content: space-between; }
+.os-permission > span.muted { flex: 1 1 240px; }
+.os-permission-actions { display: inline-flex; gap: 6px; flex: none; }
+.btn.apps-choice-current, .btn.apps-choice-current:disabled { opacity: 1; border-color: rgba(127, 233, 255, 0.7);
+  background: rgba(127, 233, 255, 0.16); color: #dff9ff; }

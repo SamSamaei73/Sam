@@ -201,7 +201,10 @@ class DesktopVoiceIdentity:
 
         def factory(preference: LanguagePreference) -> VoiceAgentBoundary:
             def language_for(text: str, tag: str | None) -> str:
-                decision = self.language.resolve(preference, text, stt_language=tag)
+                # A guest can never enable an extra conversation language.
+                decision = self.language.resolve(
+                    preference, text, stt_language=tag, allow_explicit=False
+                )
                 return decision.response_language
 
             return VoiceAgentBoundary(gateway, agent, language_for=language_for)

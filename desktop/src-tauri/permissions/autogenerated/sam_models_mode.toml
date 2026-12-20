@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-sam-models-mode"
+description = "Enables the sam_models_mode command without any pre-configured scope."
+commands.allow = ["sam_models_mode"]
+
+[[permission]]
+identifier = "deny-sam-models-mode"
+description = "Denies the sam_models_mode command without any pre-configured scope."
+commands.deny = ["sam_models_mode"]

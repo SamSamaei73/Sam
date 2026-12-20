@@ -112,6 +112,8 @@ class VoiceUtteranceRequest(_Request):
     conversation_id: str | None = Field(
         default=None, pattern=r"^[0-9a-f]{32}$", repr=False
     )
+    # A fresh id the webview generated for streaming this turn's speech.
+    stream_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
 
 
 class VoiceConversationEndRequest(_Request):
@@ -222,8 +224,19 @@ class OperationResult(BaseModel):
     challenge: Challenge | None = None
 
 
+class CitationInfo(BaseModel):
+    """Where an answer came from in the owner's Knowledge Library."""
+
+    resource_id: str
+    document: str
+    page: int | None = None
+    section: str | None = None
+    snippet: str
+
+
 class ChatResponse(OperationResult):
     reply: str | None = None
+    citations: list[CitationInfo] = []
     language: LanguageCode | None = None
     direction: Literal["rtl", "ltr"] | None = None
 
@@ -299,6 +312,12 @@ class StatusResponse(BaseModel):
     health: SystemHealthItem | None = None
     # Hands-free wake word: "unavailable" without the local voice stack.
     voice_activation: Literal["on", "off", "unavailable"] = "unavailable"
+    # Development Voice Test Mode is surfaced so the UI can never hide it.
+    voice_identity_mode: Literal["owner_verified", "development_bypass"] = (
+        "owner_verified"
+    )
+    # Local AI: the owner chose on-device only (LOCAL PRIVATE / OFFLINE ONLY).
+    on_device: bool = False
 
 
 class SourceLocation(BaseModel):
@@ -419,6 +438,20 @@ class VoiceResponse(OperationResult):
     language: LanguageCode | None = None
     direction: Literal["rtl", "ltr"] | None = None
     conversation_id: str | None = Field(default=None, repr=False)
+    citations: list[CitationInfo] = []
+    # Set when this turn's speech was streamed phrase by phrase: the webview
+    # plays the tickets it polls from /voice/stream instead of ``speech_id``.
+    speech_stream: str | None = Field(default=None, repr=False)
+
+
+class VoiceStreamRequest(_Request):
+    stream_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    after: int = Field(default=0, ge=0, le=1000)
+
+
+class VoiceStreamResponse(OperationResult):
+    speech_ids: list[str] = Field(default=[], repr=False)
+    done: bool = True
 
 
 class VoiceWakeResponse(OperationResult):
@@ -427,6 +460,9 @@ class VoiceWakeResponse(OperationResult):
     wake: bool = False
     followed: bool = False
     owner_verified: bool = False
+    # "development_bypass" when Development Voice Test Mode skipped the owner
+    # speaker check for this wake (owner_verified stays False).
+    identity_mode: Literal["owner_verified", "development_bypass"] | None = None
     speech_id: str | None = Field(default=None, repr=False)
     speech_reason: str | None = None
     language: LanguageCode | None = None
@@ -521,7 +557,12 @@ class ChallengeResponse(OperationResult):
 # ------------------------------------------------ AI providers (Phase 13)
 
 ProviderIdLiteral = Literal[
-    "claude_subscription", "gemini_free", "openai_api", "grok_api", "openrouter"
+    "claude_subscription",
+    "gemini_free",
+    "openai_api",
+    "grok_api",
+    "openrouter",
+    "ollama_local",
 ]
 ProviderStateLiteral = Literal[
     "available",
@@ -580,16 +621,36 @@ class ContentPolicyInfo(BaseModel):
     private_content_auto_memory: Literal[False] = False
 
 
+class ReasoningModeInfo(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    mode: Literal["fast", "balanced", "deep"]
+    model: str  # display name, e.g. "Claude Opus 5.5"
+    effort: str
+    # Same subscription, used only if the main model is busy: never billed.
+    backup_model: str | None = None
+    available: bool
+
+
 class ModelsStatusResponse(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     available: bool
+    reasoning_mode: Literal["fast", "balanced", "deep"] = "balanced"
+    reasoning_modes: list[ReasoningModeInfo] = []
+    reasoning_provider: str | None = None
+    cost_class: Literal["subscription", "usage", "local", "none"] = "none"
+    last_served_model: str | None = None
     providers: list[ProviderStatus] = []
     preferences: ModelPreferencesInfo | None = None
     content: ContentPolicyInfo | None = None
     routing_mode: Literal["auto"] = "auto"
     paid_fallback: Literal["off"] = "off"
     max_provider_attempts: int = 2
+
+
+class ReasoningModeRequest(_Request):
+    mode: Literal["fast", "balanced", "deep"]
 
 
 class ModelPreferencesRequest(_Request):

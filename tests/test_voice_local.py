@@ -56,7 +56,8 @@ def test_registry_pins_every_model_to_a_commit_and_a_hash() -> None:
         assert m.license in {"Apache-2.0", "MIT", "CC-BY-4.0"}
         for f in m.files:
             assert re.fullmatch(r"[0-9a-f]{64}", f.sha256) and f.size > 0
-    assert set(registry.STT_MODELS) == {"small", "medium", "large-v3"}
+    # ``base`` is the fast wake-word recognizer; the others serve conversation.
+    assert set(registry.STT_MODELS) == {"base", "small", "medium", "large-v3"}
     assert not any(
         ".en" in m.repo_id for m in registry.STT_MODELS.values()
     )  # multilingual only

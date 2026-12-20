@@ -50,6 +50,7 @@ from sam.knowledge.errors import RetrievalError
 from sam.knowledge.index import KnowledgeIndex
 from sam.knowledge.ingestion import compute_checksum, run_ingestion_pipeline
 from sam.knowledge.models import (
+    DocumentChunk,
     ExecutionOutcome,
     GetResourceRequest,
     IngestionResult,
@@ -59,6 +60,7 @@ from sam.knowledge.models import (
     KnowledgeConfirmationOutcome,
     KnowledgeErrorCategory,
     KnowledgeOperation,
+    KnowledgeResource,
     ListResourcesRequest,
     PermissionOutcomeSummary,
     Principal,
@@ -75,7 +77,7 @@ from sam.knowledge.models import (
 )
 from sam.knowledge.parser import DocumentParser, default_parsers
 from sam.knowledge.retrieval import KnowledgeRetriever, retrieve_or_raise
-from sam.knowledge.store import KnowledgeStore
+from sam.knowledge.store import KnowledgeStore, OriginalFileStore
 from sam.permissions.engine import PermissionEngine
 from sam.permissions.models import DecisionOutcome, DenialReason, PermissionDecision
 
@@ -111,8 +113,11 @@ class KnowledgeEngine:
         chunker_config: ChunkerConfig | None = None,
         audit_sink: KnowledgeAuditSink | None = None,
         clock: Callable[[], datetime] = utc_now,
+        originals: OriginalFileStore | None = None,
     ) -> None:
         self._store = store
+        # Sam-owned copies of imported files (None: chunks only, e.g. tests).
+        self._originals = originals
         self._index = index
         self._permission_engine = permission_engine
         self._retriever = retriever or KnowledgeRetriever(store=store, index=index)
@@ -134,7 +139,11 @@ class KnowledgeEngine:
     # ------------------------------------------------------------- #
 
     def ingest(
-        self, request: IngestResourceRequest, *, confirmation_id: str | None = None
+        self,
+        request: IngestResourceRequest,
+        *,
+        confirmation_id: str | None = None,
+        on_stage: Callable[[str], None] | None = None,
     ) -> IngestionResult:
         now = self._clock()
         operation_id = new_id()
@@ -146,6 +155,7 @@ class KnowledgeEngine:
                 operation_id=operation_id,
                 confirmation_id=confirmation_id,
                 now=now,
+                on_stage=on_stage,
             )
         except Exception:
             result = IngestionResult(
@@ -182,6 +192,7 @@ class KnowledgeEngine:
         operation_id: str,
         confirmation_id: str | None,
         now: datetime,
+        on_stage: Callable[[str], None] | None = None,
     ) -> IngestionResult:
         decision = self._permission_engine.evaluate(
             policy.build_request(request), confirmation_id=confirmation_id
@@ -191,6 +202,7 @@ class KnowledgeEngine:
         )
         if denial is not None:
             return denial
+        stage_hook = on_stage or (lambda _stage: None)
 
         checksum = compute_checksum(request.content)
         existing = self._store.find_by_checksum(request.collection_id, checksum)
@@ -220,6 +232,7 @@ class KnowledgeEngine:
                 created_at=now,
             )
 
+        stage_hook("parsing")
         outcome = run_ingestion_pipeline(
             request, parsers=self._parsers, chunker_config=self._chunker_config, now=now
         )
@@ -235,6 +248,7 @@ class KnowledgeEngine:
 
         resource = outcome.resource
         assert resource is not None  # guaranteed by IngestionOutcome.accepted
+        stage_hook("indexing")
         self._store.ensure_collection(request.collection_id, now=now)
         # Persistence is NOT atomic: three separate provider calls. Any
         # failure triggers a compensating cleanup of both the index and
@@ -242,6 +256,11 @@ class KnowledgeEngine:
         # is always the reported one.
         stage = KnowledgeErrorCategory.STORAGE_ERROR
         try:
+            if self._originals is not None:
+                # Copy first: a stored document always has its original.
+                self._originals.put(
+                    resource.resource_id, resource.resource_type.value, request.content
+                )
             self._store.save_resource(resource)
             self._store.save_chunks(resource.resource_id, outcome.chunks)
             stage = KnowledgeErrorCategory.INDEXING_ERROR
@@ -268,6 +287,130 @@ class KnowledgeEngine:
             created_at=now,
         )
 
+    # ------------------------------------------------------------- #
+    # preview / reindex (Knowledge Library)
+    # ------------------------------------------------------------- #
+
+    def preview(
+        self, request: GetResourceRequest, *, max_chunks: int = 4
+    ) -> tuple[ResourceQueryResult, tuple[DocumentChunk, ...]]:
+        """The resource plus its first few chunks, behind the same READ gate
+        as ``get_resource``. Never more than ``max_chunks`` (bounded)."""
+
+        result = self.get_resource(request)
+        if result.resource is None:
+            return result, ()
+        try:
+            chunks = tuple(
+                sorted(
+                    self._store.get_chunks(result.resource.resource_id),
+                    key=lambda c: c.sequence_index,
+                )[: max(0, min(max_chunks, 20))]
+            )
+        except Exception:
+            chunks = ()
+        return result, chunks
+
+    def reindex(self, request: GetResourceRequest) -> ResourceQueryResult:
+        """Rebuild one document's index entries (keywords + vectors) from its
+        stored chunks. Gated as a READ of the resource plus the derived-data
+        WRITE the original ingestion already authorized; it never changes the
+        document itself."""
+
+        result = self.get_resource(request)
+        if result.resource is None:
+            return result
+        chunks = self._store.get_chunks(result.resource.resource_id)
+        self._index.remove_resource(result.resource.resource_id)
+        self._index.index_chunks(tuple(chunks))
+        return result
+
+    # ------------------------------------------------------------- #
+    # replace_resource (a new version of a document)
+    # ------------------------------------------------------------- #
+
+    def replace_resource(
+        self,
+        request: IngestResourceRequest,
+        *,
+        old_resource_id: str,
+        confirmation_id: str | None = None,
+        on_stage: Callable[[str], None] | None = None,
+    ) -> IngestionResult:
+        """Atomically switch a document to a new version.
+
+        PermissionEngine decides BOTH halves before any work: DELETE of the old
+        version (HIGH: owner confirmation) and WRITE of the new one. Then the
+        new version is parsed, chunked and indexed; only once it is fully
+        stored and searchable is the old version removed (index first, then
+        store). If processing the new version fails or is cancelled, nothing
+        changes: the old version stays live and searchable."""
+
+        now = self._clock()
+        operation_id = new_id()
+        try:
+            removal = RemoveResourceRequest(
+                principal=request.principal,
+                collection_id=request.collection_id,
+                resource_id=old_resource_id,
+            )
+            decision = self._permission_engine.evaluate(
+                policy.build_request(removal), confirmation_id=confirmation_id
+            )
+            denial = self._deny_ingestion(
+                decision,
+                operation_id=operation_id,
+                principal=request.principal,
+                now=now,
+            )
+            if denial is not None:
+                result = denial
+            elif (
+                self._store.get_resource(request.collection_id, old_resource_id) is None
+            ):
+                result = IngestionResult(
+                    operation_id=operation_id,
+                    principal=request.principal,
+                    permission_outcome=PermissionOutcomeSummary.ALLOW,
+                    status=IngestionStatus.REJECTED,
+                    error_category=KnowledgeErrorCategory.RESOURCE_NOT_FOUND,
+                    created_at=now,
+                )
+            else:
+                result = self._ingest_unsafe(
+                    request.model_copy(update={"replaces": old_resource_id}),
+                    operation_id=operation_id,
+                    confirmation_id=None,
+                    now=now,
+                    on_stage=on_stage,
+                )
+                if result.status is IngestionStatus.SUCCESS:
+                    self._index.remove_resource(old_resource_id)
+                    self._store.delete_resource(request.collection_id, old_resource_id)
+                    self._delete_original(old_resource_id)
+        except Exception:
+            result = IngestionResult(
+                operation_id=operation_id,
+                principal=request.principal,
+                permission_outcome=PermissionOutcomeSummary.DENY,
+                status=IngestionStatus.FAILED,
+                error_category=KnowledgeErrorCategory.INTERNAL_ERROR,
+                created_at=now,
+            )
+        self._record_audit(
+            now=now,
+            operation_id=operation_id,
+            principal=request.principal,
+            collection_id=request.collection_id,
+            resource_id=old_resource_id,
+            operation=KnowledgeOperation.REMOVE_RESOURCE,
+            risk=RiskLevel.HIGH,
+            permission_outcome=result.permission_outcome,
+            error_category=result.error_category,
+            execution_outcome=_status_to_outcome(result.status),
+        )
+        return result
+
     def _compensate(self, collection_id: str, resource_id: str) -> bool:
         """Best-effort cleanup of a resource left by a failed ingestion.
 
@@ -290,12 +433,39 @@ class KnowledgeEngine:
                 clean = False
         except Exception:
             clean = False
+        if not self._delete_original(resource_id):
+            clean = False
         with self._quarantine_lock:
             if clean:
                 self._quarantined.discard(resource_id)
             else:
                 self._quarantined.add(resource_id)
         return clean
+
+    def _delete_original(self, resource_id: str) -> bool:
+        if self._originals is None:
+            return True
+        try:
+            return self._originals.delete(resource_id)
+        except Exception:
+            return False
+
+    def has_original(self, resource_id: str) -> bool:
+        return self._originals is not None and self._originals.has(resource_id)
+
+    def sweep_originals(self) -> int:
+        """Remove Sam-owned files whose document no longer exists."""
+
+        if self._originals is None:
+            return 0
+        known = [resource.resource_id for resource in self._all_resources()]
+        return self._originals.sweep(known)
+
+    def _all_resources(self) -> list[KnowledgeResource]:
+        resources: list[KnowledgeResource] = []
+        for collection in self._store.list_collections():
+            resources.extend(self._store.list_resources(collection.collection_id))
+        return resources
 
     def _is_quarantined(self, resource_id: str) -> bool:
         with self._quarantine_lock:
@@ -693,6 +863,9 @@ class KnowledgeEngine:
                 error_category=KnowledgeErrorCategory.RESOURCE_NOT_FOUND,
                 created_at=now,
             )
+        # Sam's copy only; the owner's source file is never known here. A
+        # copy that cannot be removed now is removed by the startup sweep.
+        self._delete_original(request.resource_id)
         with self._quarantine_lock:
             self._quarantined.discard(request.resource_id)
         return RemovalResult(

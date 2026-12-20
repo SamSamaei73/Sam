@@ -14,7 +14,35 @@ const MAIN_RS: &str = include_str!("main.rs");
 const CARGO: &str = include_str!("../Cargo.toml");
 const BACKEND_PATHS: &str = include_str!("../../../src/sam/storage/paths.py");
 
-const COMMANDS: [&str; 58] = [
+const COMMANDS: [&str; 86] = [
+    "sam_library_list",
+    "sam_library_import",
+    "sam_library_cancel",
+    "sam_library_dismiss",
+    "sam_library_detail",
+    "sam_library_search",
+    "sam_library_reindex",
+    "sam_library_scope",
+    "sam_library_install_model",
+    "sam_models_mode",
+    "sam_voice_stream",
+    "sam_voice_lab",
+    "sam_voice_lab_choose",
+    "sam_voice_lab_region",
+    "sam_voice_lab_install",
+    "sam_voice_lab_preview",
+    "sam_language_settings",
+    "sam_language_set",
+    "sam_local_ai",
+    "sam_local_ai_install",
+    "sam_local_ai_model",
+    "sam_local_ai_mode",
+    "sam_local_ai_test",
+    "sam_apps",
+    "sam_apps_access",
+    "sam_apps_launch",
+    "sam_apps_place",
+    "sam_apps_os_settings",
     "sam_status",
     "sam_chat",
     "sam_knowledge_list",
@@ -437,9 +465,11 @@ fn local_speech_is_a_fixed_offline_operation_and_stops_on_exit() {
         2
     );
     assert!(LOCAL_SPEECH_RS.contains(".args([\"-v\", \"?\"])"));
-    assert!(
-        LOCAL_SPEECH_RS.contains(".args([\"-v\", voice.as_str(), \"-r\", \"180\", \"-f\", \"-\"])")
-    );
+    assert!(LOCAL_SPEECH_RS
+        .contains(".args([\"-v\", voice.as_str(), \"-r\", rate.as_str(), \"-f\", \"-\"])"));
+    // The rate is a clamped number, never text from the backend or webview.
+    assert!(LOCAL_SPEECH_RS
+        .contains("let rate = rate.clamp(MIN_RATE, MAX_RATE).to_string();"));
     assert!(LOCAL_SPEECH_RS.contains(".env_clear()"));
     assert!(LOCAL_SPEECH_RS.contains("stdin.write_all(text.as_bytes())"));
     assert!(LIB_RS.contains("local_speech.stop_all()"));

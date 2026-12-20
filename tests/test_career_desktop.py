@@ -4,6 +4,7 @@ Synthetic fixtures; no submission adapter or e-mail tool is configured."""
 
 from __future__ import annotations
 
+from datetime import date, timedelta
 from typing import Any
 
 import pytest
@@ -12,11 +13,20 @@ from tests.career_support import JOB_OFFICIAL, OFFICIAL_URL
 from tests.desktop_support import Bridge
 from tests.test_desktop_identity import IdentityBridge
 
+# The desktop bridge runs on the real clock, so the fixture's fixed closing date
+# would eventually pass and turn every draft into BLOCKED/deadline_passed.
+# Keep the deadline a fixed distance in the future instead.
+_FUTURE_DEADLINE = (date.today() + timedelta(days=120)).isoformat()
+JOB_OPEN = JOB_OFFICIAL.replace(
+    "Closing date: 2026-10-30", f"Closing date: {_FUTURE_DEADLINE}"
+)
+assert JOB_OPEN != JOB_OFFICIAL
+
 
 def import_body(**overrides: Any) -> dict[str, Any]:
     body: dict[str, Any] = {
         "action": "import",
-        "text": JOB_OFFICIAL,
+        "text": JOB_OPEN,
         "url": OFFICIAL_URL,
         "source_kind": "official_career_page",
         "opportunity_type": "job",

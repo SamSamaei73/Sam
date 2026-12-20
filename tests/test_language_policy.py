@@ -60,13 +60,16 @@ def test_explicit_preference_overrides_the_input_language() -> None:
     assert policy.resolve("fa", EN).direction == "rtl"
 
 
-def test_recognizer_language_tag_is_preferred_over_script_guessing() -> None:
+def test_transcript_script_settles_english_versus_persian() -> None:
+    # Language lock: between the two allowed languages the transcript's own
+    # script is the stronger evidence; an unknown tag is ignored.
     policy = LanguagePolicy()
-    assert policy.resolve("auto", "ok", stt_language="fa").response_language == "fa"
+    assert policy.resolve("auto", FA_HELLO, stt_language="fa").response_language == "fa"
     assert (
-        policy.resolve("auto", FA_HELLO, stt_language="en-US").response_language == "en"
+        policy.resolve("auto", FA_HELLO, stt_language="en-US").response_language == "fa"
     )
     assert policy.resolve("auto", FA_HELLO, stt_language="xx").response_language == "fa"
+    assert policy.resolve("auto", "ok", stt_language="tr").response_language == "en"
 
 
 def test_mixed_persian_english_is_flagged_and_answered_in_persian() -> None:

@@ -167,6 +167,7 @@ def test_selection_is_deterministic_and_explainable() -> None:
         ProviderId.OPENAI_API: ReasonCode.PROVIDER_DISABLED,
         ProviderId.GROK_API: ReasonCode.PROVIDER_DISABLED,
         ProviderId.OPENROUTER: ReasonCode.PROVIDER_DISABLED,
+        ProviderId.OLLAMA_LOCAL: ReasonCode.PROVIDER_DISABLED,
     }
     result = rig.router.execute(request())
     assert (
@@ -688,7 +689,9 @@ def test_privacy_policy_blocks_secret_for_every_external_provider_by_itself() ->
 
     policy = PrivacyPolicy()
     loose = attested(personal_to_free_tier=True, private_to_free_tier=True)
-    for descriptor in build_registry(gemini_configured=True):
+    for descriptor in build_registry(gemini_configured=True, local_enabled=True):
+        if not descriptor.external_processing:
+            continue  # on-device; the router's own SECRET gate still applies
         assert policy.permits(PrivacyClass.SECRET, descriptor, loose) is (
             ReasonCode.SECRET_BLOCKED
         )

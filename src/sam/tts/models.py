@@ -196,6 +196,8 @@ class SynthesisRequest(BaseModel):
         max_length=MAX_TTS_REQUEST_ID_LENGTH,
         pattern=_REQUEST_ID_RE.pattern,
     )
+    # Owner speaking-speed choice (bounded; providers use native controls).
+    speed: float = Field(default=1.0, ge=0.7, le=1.2)
 
 
 class ProviderSynthesisRequest(BaseModel):
@@ -210,6 +212,8 @@ class ProviderSynthesisRequest(BaseModel):
     voice_reference: str = Field(max_length=MAX_TTS_REFERENCE_LENGTH)
     model: str = Field(max_length=MAX_TTS_MODEL_LENGTH)
     output_format: TTSAudioFormat
+    # Owner speaking-speed choice, for the provider's NATIVE speed control.
+    speed: float = Field(default=1.0, ge=0.7, le=1.2)
 
 
 class ProviderSynthesisResult(BaseModel):

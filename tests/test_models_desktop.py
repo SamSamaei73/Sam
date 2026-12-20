@@ -83,6 +83,7 @@ def test_status_reports_trusted_provider_state_and_no_secrets() -> None:
         "openai_api",
         "grok_api",
         "openrouter",
+        "ollama_local",
     }
     assert by_id["claude_subscription"]["cost_class"] == "subscription_included"
     assert by_id["claude_subscription"]["state"] == "available"
@@ -117,6 +118,11 @@ def test_status_is_unavailable_when_no_router_is_configured() -> None:
     body = Bridge().get("/models").json()
     assert body == {
         "available": False,
+        "reasoning_mode": "balanced",
+        "reasoning_modes": [],
+        "reasoning_provider": None,
+        "cost_class": "none",
+        "last_served_model": None,
         "providers": [],
         "preferences": None,
         "content": None,

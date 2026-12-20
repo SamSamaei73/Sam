@@ -91,13 +91,17 @@ class InstallStatus:
 
 
 def required_models(settings: Settings) -> tuple[TrustedModel, ...]:
-    """Exactly the models voice needs: owner identity + local speech (the same
-    recognizer serves the wake word). Chosen by Sam configuration only."""
+    """Exactly the models voice needs: owner identity, local speech and the
+    fast wake-word recognizer. Chosen by Sam configuration only."""
 
-    return (
+    models = [
         speaker_model(settings.local_speaker_model),
         stt_model(settings.local_stt_model),
-    )
+    ]
+    wake = stt_model(settings.local_wake_model)
+    if wake not in models:
+        models.append(wake)
+    return tuple(models)
 
 
 def models_installed(root: Path, models: tuple[TrustedModel, ...]) -> bool:
@@ -230,6 +234,9 @@ def install_models(
         staging = Path(tempfile.mkdtemp(prefix=".staging-", dir=target.parent))
         try:
             for spec in model.files:
+                (staging / spec.name).parent.mkdir(
+                    parents=True, exist_ok=True, mode=0o700
+                )
                 download_file(
                     model,
                     spec,

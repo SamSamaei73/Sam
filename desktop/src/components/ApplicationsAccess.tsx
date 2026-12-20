@@ -1,0 +1,221 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { AppAccessChoice, AppEntry, AppsStatus, OSPermission } from "../bridge/types";
+import { useSam } from "../state";
+
+const STATE_LABEL: Record<AppEntry["state"], string> = {
+  allowed: "ALLOWED",
+  confirm_required: "CONFIRM REQUIRED",
+  not_allowed: "NOT ALLOWED",
+  unavailable: "UNAVAILABLE",
+};
+
+const OS: { key: OSPermission; label: string; why: string }[] = [
+  { key: "accessibility", label: "Accessibility", why: "Only needed to click and type inside apps for you. Opening apps doesn't need it." },
+  { key: "screen_recording", label: "Screen Recording", why: "Only for a single screenshot you ask for. Sam never records your screen." },
+  { key: "automation", label: "Automation", why: "macOS asks per app the first time Sam controls it." },
+];
+
+/**
+ * POWER USER preset: app LAUNCH access only, for everyday apps. It cannot
+ * touch any other permission: sending, deleting, payments, account or
+ * security changes, credentials, Career SUBMIT/SEND and HIGH/CRITICAL
+ * actions are separate resources that still always need confirmation.
+ */
+export const POWER_USER_PRESET: Record<string, AppAccessChoice> = {
+  "com.apple.finder": "allowed",
+  "com.apple.Safari": "allowed",
+  "com.google.Chrome": "allowed",
+  "com.microsoft.VSCode": "allowed",
+  "com.apple.Preview": "allowed",
+  "com.apple.Notes": "allowed",
+  "com.apple.TextEdit": "allowed",
+  "com.apple.iCal": "allowed",
+  "com.apple.Terminal": "confirm_required",
+};
+
+/**
+ * Settings → Access & Permissions → Applications. The owner decides, per
+ * app, whether Sam may open it (ALLOWED), must ask each time (CONFIRM
+ * REQUIRED) or may not (NOT ALLOWED). These are trusted owner decisions that
+ * the PermissionEngine enforces; Sam's AI can never change them.
+ */
+export function ApplicationsAccess() {
+  const { bridge, identity, confirmable } = useSam();
+  const [status, setStatus] = useState<AppsStatus | null>(null);
+  const [filter, setFilter] = useState("");
+  const [note, setNote] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [placeName, setPlaceName] = useState("");
+  const [placePath, setPlacePath] = useState("");
+  const guest = identity?.guest.active === true;
+
+  const load = useCallback(async () => {
+    try { setStatus(await bridge.apps()); }
+    catch { setNote("Applications couldn't load. Try again."); }
+  }, [bridge]);
+
+  useEffect(() => { void load(); }, [load]);
+
+  const act = async (work: () => Promise<AppsStatus>) => {
+    setBusy(true);
+    try { setStatus(await work()); setNote(null); }
+    catch { setNote("That change couldn't be saved. Try again."); }
+    finally { setBusy(false); }
+  };
+
+  const launch = async (app: AppEntry) => {
+    setBusy(true);
+    try {
+      // CONFIRM REQUIRED apps show the standard confirmation dialog; the
+      // retry carries the owner's recorded answer and the engine decides.
+      const result = await confirmable((confirmationId) => bridge.launchApp(app.bundle_id, confirmationId));
+      setNote(
+        result.status === "ok" ? `Opened ${app.name}.`
+          : result.status === "confirmation_required" ? `Opening ${app.name} needs your confirmation.`
+          : result.status === "denied" ? `${app.name} isn't allowed yet.`
+          : `${app.name} couldn't be opened.`,
+      );
+    } catch { setNote(`${app.name} couldn't be opened.`); }
+    finally { setBusy(false); }
+  };
+
+  const applyPreset = () =>
+    void act(async () => {
+      let latest = status as AppsStatus;
+      const present = new Set(latest.apps.map((a) => a.bundle_id));
+      for (const [bundle, choice] of Object.entries(POWER_USER_PRESET)) {
+        if (present.has(bundle)) latest = await bridge.setAppAccess(bundle, choice);
+      }
+      return latest;
+    });
+
+  const shown = useMemo(() => {
+    const query = filter.trim().toLowerCase();
+    const apps = status?.apps ?? [];
+    return query ? apps.filter((a) => a.name.toLowerCase().includes(query) || a.bundle_id.toLowerCase().includes(query)) : apps;
+  }, [filter, status]);
+
+  if (!status?.available) return null;
+  const disabled = busy || guest;
+  const needs = OS.filter((p) => status.os_permissions[p.key] === "required");
+  return (
+    <section className="glass panel apps-access" aria-labelledby="apps-h">
+      <h3 id="apps-h">Applications</h3>
+      <p className="muted small">
+        Choose which Mac apps Sam may open for you. Opening an allowed app never asks again. Sending, deleting,
+        payments and account changes always need your confirmation, in every app.
+      </p>
+
+      {needs.map((p) => (
+        <div key={p.key} className="os-permission" role="status">
+          <strong>Permission required: {p.label}</strong>
+          <span className="muted small">{p.why}</span>
+          <span className="os-permission-actions">
+            <button type="button" className="btn small" disabled={disabled} onClick={() => void act(() => bridge.openOsSettings(p.key))}>
+              Open System Settings
+            </button>
+            <button type="button" className="btn small" disabled={disabled} onClick={() => void load()}>Retry</button>
+          </span>
+        </div>
+      ))}
+      <p className="muted small">Full Disk Access: not requested. Sam doesn't need it.</p>
+
+      <div className="apps-preset">
+        <button type="button" className="btn small" disabled={disabled} onClick={applyPreset}>
+          Use Power User preset
+        </button>
+        <span className="muted small">
+          Lets Sam open Finder, Safari, Chrome, VS Code, Preview, Notes, TextEdit and Calendar; Terminal asks each time.
+          It never allows sending, deleting, payments, account changes or passwords.
+        </span>
+      </div>
+      <input
+        type="search"
+        className="apps-filter"
+        placeholder="Filter apps"
+        aria-label="Filter apps"
+        value={filter}
+        onChange={(e) => setFilter(e.target.value)}
+      />
+      <ul className="apps-list" aria-label="Discovered applications">
+        {shown.map((app) => (
+          <li key={app.bundle_id} data-state={app.state}>
+            <span className="apps-name">
+              {app.name}
+              <span className="muted small"> {app.bundle_id}</span>
+            </span>
+            <span className={`apps-state apps-state-${app.state}`}>{STATE_LABEL[app.state]}</span>
+            <span className="apps-actions">
+              {app.state === "unavailable" ? (
+                <button type="button" className="btn small" disabled={disabled}
+                  onClick={() => void act(() => bridge.setAppAccess(app.bundle_id, "not_allowed"))}>Forget</button>
+              ) : (
+                <>
+                  {(["allowed", "confirm_required", "not_allowed"] as AppAccessChoice[]).map((choice) => (
+                    <button key={choice} type="button"
+                      className={`btn small${app.state === choice ? " apps-choice-current" : ""}`}
+                      aria-pressed={app.state === choice}
+                      disabled={disabled || app.state === choice}
+                      aria-label={`${choice === "allowed" ? "Allow" : choice === "confirm_required" ? "Require confirmation for" : "Deny"} ${app.name}`}
+                      onClick={() => void act(() => bridge.setAppAccess(app.bundle_id, choice))}>
+                      {choice === "allowed" ? "Allow" : choice === "confirm_required" ? "Require confirmation" : "Deny"}
+                    </button>
+                  ))}
+                  <button type="button" className="btn small" disabled={disabled}
+                    aria-label={`Test access to ${app.name}`} onClick={() => void launch(app)}>
+                    Test access
+                  </button>
+                </>
+              )}
+            </span>
+          </li>
+        ))}
+      </ul>
+
+      <h4>Places Sam can open</h4>
+      <ul className="apps-places" aria-label="Places">
+        {Object.entries(status.places).map(([name, path]) => (
+          <li key={name}>
+            <strong>{name}</strong> <span className="muted small">{path}</span>
+            {!["Desktop", "Documents", "Downloads"].includes(name) ? (
+              <button type="button" className="btn small" disabled={disabled} aria-label={`Remove place ${name}`}
+                onClick={() => void act(() => bridge.setPlace(name, null))}>Remove</button>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+      <form
+        className="apps-place-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const name = placeName.trim();
+          const path = placePath.trim();
+          if (!name || !path) return;
+          void (async () => {
+            setBusy(true);
+            try {
+              const next = await bridge.setPlace(name, path);
+              setStatus(next);
+              if (next.places[name]) {
+                setNote(`Added ${name}.`);
+                setPlaceName("");
+                setPlacePath("");
+              } else {
+                setNote("That folder can't be used. Choose an existing folder inside your home folder (not Library or a hidden folder).");
+              }
+            } catch {
+              setNote("That place couldn't be saved. Try again.");
+            } finally {
+              setBusy(false);
+            }
+          })();
+        }}
+      >
+        <input aria-label="Place name" placeholder="Name (e.g. Sam project)" value={placeName} onChange={(e) => setPlaceName(e.target.value)} />
+        <input aria-label="Folder path" placeholder="/Users/you/Projects/Sam" value={placePath} onChange={(e) => setPlacePath(e.target.value)} />
+        <button type="submit" className="btn small" disabled={disabled}>Add place</button>
+      </form>
+      {note ? <p role="status">{note}</p> : null}
+    </section>
+  );
+}

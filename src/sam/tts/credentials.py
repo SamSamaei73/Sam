@@ -137,6 +137,32 @@ def credentials_from_settings(
     return provider
 
 
+def elevenlabs_credentials_from_settings(
+    settings: Settings, reference: TTSCredentialReference
+) -> FakeTTSCredentialProvider:
+    """Bootstrap helper for the OPTIONAL premium ElevenLabs voice."""
+
+    key = settings.elevenlabs_api_key
+    if reference.provider_id != "elevenlabs" or key is None:
+        raise TTSCredentialError("no speech-synthesis credential is configured")
+    provider = FakeTTSCredentialProvider()
+    provider.add(reference, key.get_secret_value())
+    return provider
+
+
+def azure_credentials_from_settings(
+    settings: Settings, reference: TTSCredentialReference
+) -> FakeTTSCredentialProvider:
+    """Bootstrap helper for the OPTIONAL Azure AI Speech voices."""
+
+    key = settings.azure_speech_key
+    if reference.provider_id != "azure-speech" or key is None:
+        raise TTSCredentialError("no speech-synthesis credential is configured")
+    provider = FakeTTSCredentialProvider()
+    provider.add(reference, key.get_secret_value())
+    return provider
+
+
 def gemini_credentials_from_settings(
     settings: Settings, reference: TTSCredentialReference
 ) -> FakeTTSCredentialProvider:

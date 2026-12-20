@@ -383,7 +383,13 @@ class TestStaticHygiene:
                 and (node.module or "").split(".")[0] == "httpx"
             )
         }
-        assert users == {"fish_audio.py", "gemini_tts.py", "openrouter.py"}
+        assert users == {
+            "azure.py",
+            "elevenlabs.py",
+            "fish_audio.py",
+            "gemini_tts.py",
+            "openrouter.py",
+        }
 
     def test_no_environment_shell_sleep_thread_or_retry_escape_hatches(self) -> None:
         bad_attrs = {"environ", "getenv", "system", "popen", "sleep", "Thread", "Timer"}
@@ -444,6 +450,8 @@ class TestStaticHygiene:
                     and node.value
                     not in {
                         "https://api.fish.audio/v1/tts",
+                        # + "{voice_id}?output_format=..." (voice id: 20 alnum)
+                        "https://api.elevenlabs.io/v1/text-to-speech/",
                         "https://generativelanguage.googleapis.com/v1beta/interactions",
                         "https://openrouter.ai/api/v1/audio/speech",
                     }

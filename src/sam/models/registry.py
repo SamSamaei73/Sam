@@ -25,6 +25,7 @@ from sam.models.openrouter_config import (
     DEFAULT_OPENROUTER_MODEL,
     validate_openrouter_model_id,
 )
+from sam.models.providers.ollama import LOCAL_MODEL_SENTINEL
 
 _MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
@@ -174,6 +175,7 @@ def build_registry(
     deployment_mode: DeploymentMode = DeploymentMode.OWNER_LOCAL,
     openrouter_configured: bool = False,
     openrouter_model: str = DEFAULT_OPENROUTER_MODEL,
+    local_enabled: bool = False,
 ) -> ProviderRegistry:
     """Sam's trusted defaults. Configured OpenRouter is an explicit paid
     primary with one allowed model. Direct OpenAI and Grok stay disabled:
@@ -279,6 +281,26 @@ def build_registry(
                     "the request; paid fallback and automatic model routing are "
                     "disabled. Free variants retain Sam's free-tier privacy limits."
                 ),
+            ),
+            ProviderDescriptor(
+                provider_id=ProviderId.OLLAMA_LOCAL,
+                display_name="Local AI (on this Mac)",
+                enabled=local_enabled,
+                billing_mode=BillingMode.LOCAL,
+                auth_mode=AuthMode.API_KEY,  # unused: loopback, no credential
+                capabilities=_TEXT_CAPS - {Capability.LONG_CONTEXT},
+                # The owner's chosen catalog model is resolved by the adapter.
+                models=(ModelSpec(LOCAL_MODEL_SENTINEL),),
+                external_processing=False,
+                free_tier_data_use=False,
+                fallback_eligible=True,
+                data_use_note=(
+                    "Runs entirely on this Mac through a local Ollama server bound "
+                    "to 127.0.0.1. Nothing leaves the device. Cloud-hosted Ollama "
+                    "models are disabled."
+                ),
+                max_input_chars=24_000,
+                timeout_seconds=90.0,
             ),
         ],
         allowed_paid_providers=(

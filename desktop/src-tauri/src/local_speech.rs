@@ -7,6 +7,10 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{mpsc, Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+/// Words per minute for Sam's local voice (owner choice: relaxed/normal/brisk).
+pub const DEFAULT_RATE: u32 = 182;
+pub const MIN_RATE: u32 = 150;
+pub const MAX_RATE: u32 = 210;
 pub const MAX_TEXT_CHARS: usize = 8_000;
 const MAX_CANCELLED: usize = 32;
 const SPEECH_TIMEOUT: Duration = Duration::from_secs(600);
@@ -181,6 +185,19 @@ fn stop_child(child: &mut Child) {
 
 impl LocalSpeech {
     pub fn speak(&self, speech_id: &str, text: &str, language: &str) -> Result<(), String> {
+        self.speak_at(speech_id, text, language, DEFAULT_RATE)
+    }
+
+    /// `rate` is words per minute from the owner's trusted setting, clamped to
+    /// a natural range; it is a number only and can never become an argument.
+    pub fn speak_at(
+        &self,
+        speech_id: &str,
+        text: &str,
+        language: &str,
+        rate: u32,
+    ) -> Result<(), String> {
+        let rate = rate.clamp(MIN_RATE, MAX_RATE).to_string();
         let text = speech_text(text)?;
         crate::validate::speech_language(Some(language))
             .map_err(|_| "invalid_request".to_string())?;
@@ -201,7 +218,7 @@ impl LocalSpeech {
                 stop_child(&mut previous);
             }
             let mut child = Command::new("/usr/bin/say")
-                .args(["-v", voice.as_str(), "-r", "180", "-f", "-"])
+                .args(["-v", voice.as_str(), "-r", rate.as_str(), "-f", "-"])
                 .env_clear()
                 .stdin(Stdio::piped())
                 .stdout(Stdio::null())
@@ -379,5 +396,12 @@ mod tests {
         let state = speech.inner.lock().unwrap();
         assert_eq!(state.cancelled.len(), MAX_CANCELLED);
         assert_eq!(state.cancelled.back().map(String::as_str), Some("99"));
+    }
+
+    #[test]
+    fn speaking_rate_is_a_clamped_number() {
+        assert_eq!(999u32.clamp(MIN_RATE, MAX_RATE), MAX_RATE);
+        assert_eq!(0u32.clamp(MIN_RATE, MAX_RATE), MIN_RATE);
+        assert!((MIN_RATE..=MAX_RATE).contains(&DEFAULT_RATE));
     }
 }

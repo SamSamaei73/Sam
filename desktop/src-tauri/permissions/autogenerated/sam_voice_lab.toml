@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-sam-voice-lab"
+description = "Enables the sam_voice_lab command without any pre-configured scope."
+commands.allow = ["sam_voice_lab"]
+
+[[permission]]
+identifier = "deny-sam-voice-lab"
+description = "Denies the sam_voice_lab command without any pre-configured scope."
+commands.deny = ["sam_voice_lab"]

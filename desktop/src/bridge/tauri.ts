@@ -48,20 +48,66 @@ export const tauriBridge: SamBridge = {
   activity: () => call("sam_activity"),
   decideConfirmation: (confirmationId, approved, stepUp) =>
     call("sam_decide_confirmation", { confirmationId, approved, stepUp: stepUp ?? null }),
-  voiceUtterance: (audioBase64, confirmationId, language, handsFree, conversationId) =>
+  voiceUtterance: (audioBase64, confirmationId, language, handsFree, conversationId, streamId) =>
     call("sam_voice_utterance", {
       audioBase64,
       confirmationId: confirmationId ?? null,
       language: language ?? "auto",
       handsFree: handsFree ?? false,
       conversationId: conversationId ?? null,
+      streamId: streamId ?? null,
     }),
+  voiceStream: (streamId, after) => call("sam_voice_stream", { streamId, after }),
+  setReasoningMode: (mode) => call("sam_models_mode", { mode }),
+  libraryList: () => call("sam_library_list"),
+  libraryImport: ({ name, resourceType, contentBase64, replaces, confirmationId }) =>
+    call("sam_library_import", {
+      name,
+      resourceType,
+      contentBase64,
+      replaces: replaces ?? null,
+      confirmationId: confirmationId ?? null,
+    }),
+  libraryCancel: (jobId) => call("sam_library_cancel", { jobId }),
+  libraryDismiss: (jobId) => call("sam_library_dismiss", { jobId }),
+  libraryDetail: (resourceId) => call("sam_library_detail", { resourceId }),
+  librarySearch: (query, resourceIds) =>
+    call("sam_library_search", { query, resourceIds: resourceIds ?? null }),
+  libraryReindex: (resourceId) => call("sam_library_reindex", { resourceId }),
+  libraryFocus: (resourceIds) => call("sam_library_scope", { resourceIds }),
+  libraryInstallSearch: () => call("sam_library_install_model"),
   endVoiceConversation: (conversationId) =>
     call("sam_voice_conversation_end", { conversationId: conversationId ?? null }),
   voiceWake: (audioBase64, language = "en") => call("sam_voice_wake", { audioBase64, language }),
   samVoiceStatus: (language) => call("sam_speech_status", { language }),
-  setSamVoice: (enabled, externalApproved, language) => call("sam_speech_settings", { enabled, externalApproved, language }),
+  setSamVoice: (enabled, externalApproved, language, options) =>
+    call("sam_speech_settings", {
+      enabled,
+      externalApproved,
+      language,
+      provider: options?.provider ?? null,
+      rate: options?.rate ?? null,
+    }),
   previewSamVoice: (language) => call("sam_speech_preview", { language }),
+  voiceLab: () => call("sam_voice_lab"),
+  chooseLabVoice: (language, voiceId) => call("sam_voice_lab_choose", { language, voiceId }),
+  setLabRegion: (region) => call("sam_voice_lab_region", { region }),
+  installLabVoice: () => call("sam_voice_lab_install"),
+  previewLabVoice: (language, voiceId) => call("sam_voice_lab_preview", { language, voiceId }),
+  languageSettings: () => call("sam_language_settings"),
+  localAI: () => call("sam_local_ai"),
+  installLocalAI: () => call("sam_local_ai_install"),
+  localModel: (action, tag) => call("sam_local_ai_model", { action, tag }),
+  setLocalMode: (mode) => call("sam_local_ai_mode", { mode }),
+  testLocalAI: () => call("sam_local_ai_test"),
+  apps: () => call("sam_apps"),
+  setAppAccess: (bundleId, access) => call("sam_apps_access", { bundleId, access }),
+  launchApp: (bundleId, confirmationId) =>
+    call("sam_apps_launch", { bundleId, confirmationId: confirmationId ?? null }),
+  setPlace: (name, path) => call("sam_apps_place", { name, path }),
+  openOsSettings: (permission) => call("sam_apps_os_settings", { permission }),
+  setLanguageSettings: (defaultLanguage, allowTemporary) =>
+    call("sam_language_set", { defaultLanguage, allowTemporary }),
   playSamSpeech: (speechId) => call("sam_speech_play", { speechId }),
   stopSamSpeech: (speechId) => call("sam_local_stop", { speechId }),
   setVoiceActivation: (enabled) => call("sam_voice_activation", { enabled }),

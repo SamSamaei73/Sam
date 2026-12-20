@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { baseStatus, mockBridge, ok, renderApp } from "./helpers";
+import { baseStatus, emptyLibrary, mockBridge, ok, renderApp } from "./helpers";
 
 const FA_QUESTION = "سلام سام، امروز چه خبر؟";
 const FA_REPLY =
@@ -152,9 +152,13 @@ describe("Persian interface", () => {
   it("the confirmation dialog speaks Persian in the Persian interface", async () => {
     window.localStorage.setItem("sam.ui.prefs.v1", JSON.stringify({ uiLanguage: "fa" }));
     const bridge = mockBridge({
-      knowledgeList: vi.fn(async () => ({
-        ...ok,
-        resources: [{ resource_id: "r1", name: "n.txt", resource_type: "txt", size_bytes: 1, chunk_count: 1, created_at: "2026-01-01T00:00:00Z" }],
+      libraryList: vi.fn(async () => ({
+        ...emptyLibrary,
+        items: [{
+          item_id: "r1", resource_id: "r1", job_id: null, title: "n.txt", file_type: "txt", size_bytes: 1,
+          added_at: "2026-01-01T00:00:00Z", state: "ready" as const, progress: null, page_count: null,
+          image_only_pages: 0, passages: 1, reason_code: null, replaces: null,
+        }],
       })),
       knowledgeRemove: vi.fn(async () => ({
         ...ok,

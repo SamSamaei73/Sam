@@ -118,6 +118,9 @@ class RoutedLLMProvider:
             request_id=uuid.uuid4().hex,
             messages=tuple(messages),
             language=language or "auto",
+            allowed_languages=frozenset(
+                {"en", "fa"} | ({language} if language else set())
+            ),
             capabilities=frozenset(capabilities),
             privacy_class=_DECLARED.get(),
             task_profile=profile,

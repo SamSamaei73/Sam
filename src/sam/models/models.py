@@ -25,6 +25,7 @@ class ProviderId(StrEnum):
     OPENAI_API = "openai_api"
     GROK_API = "grok_api"
     OPENROUTER = "openrouter"
+    OLLAMA_LOCAL = "ollama_local"
 
 
 class BillingMode(StrEnum):
@@ -143,6 +144,7 @@ class ReasonCode(StrEnum):
     NO_ELIGIBLE_PROVIDER = "no_eligible_provider"
     FALLBACK_DISABLED = "fallback_disabled"
     FREE_TIER_UNATTESTED = "free_tier_unattested"
+    ROUTING_MODE = "routing_mode"
 
 
 class UsageMetadata(BaseModel):
@@ -162,6 +164,8 @@ class ModelRequest(BaseModel):
     request_id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")
     messages: tuple[Message, ...] = Field(min_length=1, max_length=64, repr=False)
     language: Literal["auto"] | LanguageCode = "auto"
+    # Language lock metadata (trusted): the languages Sam may answer in.
+    allowed_languages: frozenset[LanguageCode] = frozenset({"en", "fa"})
     capabilities: frozenset[Capability] = frozenset({Capability.TEXT})
     privacy_class: PrivacyClass = PrivacyClass.NORMAL
     task_profile: TaskProfile = TaskProfile.GENERAL

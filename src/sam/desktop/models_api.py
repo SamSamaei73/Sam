@@ -18,6 +18,8 @@ from sam.desktop.models import (
     ModelPreferencesRequest,
     ModelsStatusResponse,
     ProviderStatus,
+    ReasoningModeInfo,
+    ReasoningModeRequest,
 )
 from sam.desktop.runtime import DesktopRuntime
 from sam.desktop.security import owner_bridge_runtime
@@ -43,27 +45,69 @@ def _status(runtime: DesktopRuntime) -> ModelsStatusResponse:
             )
         )
     prefs, content = store.preferences(), store.content()
-    return ModelsStatusResponse(
-        available=True,
-        providers=providers,
-        preferences=ModelPreferencesInfo(
-            preferred_provider=(
-                prefs.preferred_provider.value if prefs.preferred_provider else None
+    return ModelsStatusResponse.model_validate(
+        {"available": True, **_reasoning(runtime)}
+    ).model_copy(
+        update=dict(
+            providers=providers,
+            preferences=ModelPreferencesInfo(
+                preferred_provider=(
+                    prefs.preferred_provider.value if prefs.preferred_provider else None
+                ),
+                allow_free_fallback=prefs.allow_free_fallback,
+                personal_to_free_tier=prefs.personal_to_free_tier,
+                private_to_free_tier=prefs.private_to_free_tier,
+                claude_improvement_state=prefs.claude_improvement_state.value,
+                private_to_claude_when_improvement_enabled=(
+                    prefs.private_to_claude_when_improvement_enabled
+                ),
+                gemini_attestation=prefs.gemini_attestation.value,
             ),
-            allow_free_fallback=prefs.allow_free_fallback,
-            personal_to_free_tier=prefs.personal_to_free_tier,
-            private_to_free_tier=prefs.private_to_free_tier,
-            claude_improvement_state=prefs.claude_improvement_state.value,
-            private_to_claude_when_improvement_enabled=(
-                prefs.private_to_claude_when_improvement_enabled
+            content=ContentPolicyInfo(
+                topic_blocklist=list(content.topic_blocklist),
+                follow_user_tone=content.follow_user_tone,
             ),
-            gemini_attestation=prefs.gemini_attestation.value,
-        ),
-        content=ContentPolicyInfo(
-            topic_blocklist=list(content.topic_blocklist),
-            follow_user_tone=content.follow_user_tone,
-        ),
+        )
     )
+
+
+def _reasoning(runtime: DesktopRuntime) -> dict[str, object]:
+    """Reasoning modes mapped ONLY to models the Claude subscription serves."""
+
+    from sam.models.providers.claude_subscription import (
+        MODEL_DISPLAY,
+        REASONING_MODES,
+        ClaudeSubscriptionProvider,
+    )
+
+    model_router = runtime.model_router
+    claude = None
+    available = False
+    if model_router is not None:
+        state = model_router.provider_state(ProviderId.CLAUDE_SUBSCRIPTION)
+        available = getattr(state, "value", "") == "available"
+        provider = model_router.provider_object(ProviderId.CLAUDE_SUBSCRIPTION)
+        if isinstance(provider, ClaudeSubscriptionProvider):
+            claude = provider
+    mode = runtime.owner_settings.choice("model.reasoning_mode") or "balanced"
+    modes = [
+        ReasoningModeInfo(
+            mode=name,  # type: ignore[arg-type]
+            model=MODEL_DISPLAY[alias],
+            effort=effort,
+            backup_model=MODEL_DISPLAY[backup] if backup else None,
+            available=available,
+        )
+        for name, (alias, effort, backup) in REASONING_MODES.items()
+    ]
+    served = claude.last_served_family if claude is not None else None
+    return {
+        "reasoning_mode": mode,
+        "reasoning_modes": modes,
+        "reasoning_provider": "Claude subscription" if available else None,
+        "cost_class": "subscription" if available else "none",
+        "last_served_model": MODEL_DISPLAY.get(served or ""),
+    }
 
 
 def _provider(
@@ -89,6 +133,18 @@ def _provider(
 def models_status(runtime: DesktopRuntime = _owner_runtime) -> ModelsStatusResponse:
     if runtime.model_router is not None:
         runtime.model_router.refresh_availability()
+    return _status(runtime)
+
+
+@router.post("/models/mode", response_model=ModelsStatusResponse)
+def set_reasoning_mode(
+    payload: ReasoningModeRequest, runtime: DesktopRuntime = _owner_runtime
+) -> ModelsStatusResponse:
+    """Owner-only, and only among modes mapped to subscription models: no
+    mode can select a usage-billed model or provider."""
+
+    runtime.owner_settings.set_choice("model.reasoning_mode", payload.mode)
+    runtime.activity.add("models", "AI model mode", payload.mode)
     return _status(runtime)
 
 

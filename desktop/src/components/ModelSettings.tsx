@@ -6,6 +6,7 @@ import type {
   ProvidersStatus,
   ProviderId,
   ProviderState,
+  ReasoningMode,
 } from "../bridge/types";
 import { NeonButton, Notice, StatusPill, type Tone } from "./primitives";
 import type { StringKey } from "../i18n/strings";
@@ -20,6 +21,13 @@ const STATE_TONE: Record<ProviderState, Tone> = {
   disabled: "muted",
   unattested: "warn",
   unavailable: "danger",
+};
+
+const MODE_LABEL: Record<ReasoningMode, string> = { fast: "Fast", balanced: "Balanced", deep: "Deep" };
+const MODE_HINT: Record<ReasoningMode, string> = {
+  fast: "quickest replies, best for quick voice chat",
+  balanced: "Sam's default: strong answers at conversational speed",
+  deep: "more thinking for hard questions (slower)",
 };
 
 const IMPROVEMENT: ClaudeImprovementState[] = ["unknown", "owner_reports_disabled", "owner_reports_enabled"];
@@ -97,8 +105,59 @@ export function ModelSettings() {
     }
   };
 
+  const modes = models.reasoning_modes ?? [];
+  const chooseMode = async (mode: ReasoningMode) => {
+    setError(null);
+    try {
+      apply(await bridge.setReasoningMode(mode));
+    } catch (failure) {
+      setError(failure instanceof BridgeError ? failure.message : t("error.failed"));
+    }
+  };
+
   return (
     <>
+      {modes.length > 0 ? (
+        <section className="glass panel" aria-labelledby="thinking-h">
+          <h3 id="thinking-h">AI model</h3>
+          <p className="faint">
+            {models.reasoning_provider ?? "Claude"} ·{" "}
+            {models.cost_class === "subscription"
+              ? "Included in your subscription: no usage-based billing."
+              : models.cost_class === "local"
+                ? "Local and free."
+                : models.cost_class === "usage"
+                  ? "Usage-based billing."
+                  : ""}
+          </p>
+          <div role="radiogroup" aria-label="Thinking mode">
+            {modes.map((info) => (
+              <label key={info.mode} className="card-row" style={{ marginBottom: 8 }}>
+                <span>
+                  <input
+                    type="radio"
+                    name="reasoning-mode"
+                    value={info.mode}
+                    checked={models.reasoning_mode === info.mode}
+                    disabled={!info.available}
+                    onChange={() => void chooseMode(info.mode)}
+                  />{" "}
+                  <strong>{MODE_LABEL[info.mode]}</strong> — {MODE_HINT[info.mode]}
+                </span>
+                <span className="faint" dir="ltr">
+                  {info.model} · {info.effort} reasoning
+                  {info.backup_model ? ` · backup ${info.backup_model}` : ""}
+                </span>
+              </label>
+            ))}
+          </div>
+          {models.last_served_model ? (
+            <p className="faint" data-testid="last-served-model">
+              Last answer came from: <span dir="ltr">{models.last_served_model}</span>
+            </p>
+          ) : null}
+        </section>
+      ) : null}
       <section className="glass panel" aria-labelledby="models-h">
         <h3 id="models-h">{t("models.title")}</h3>
         <NeonButton disabled={refreshing} onClick={() => {

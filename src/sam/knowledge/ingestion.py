@@ -22,9 +22,11 @@ from datetime import datetime
 
 from sam.knowledge.chunker import ChunkerConfig, chunk_document
 from sam.knowledge.errors import (
+    CancelledError,
     ChunkingError,
     ExtractionError,
     KnowledgeError,
+    OcrRequiredError,
     ParsingError,
     ResourceTooLargeError,
     SecretDetectedError,
@@ -139,6 +141,9 @@ def _run_unsafe(
         checksum=compute_checksum(request.content),
         metadata=request.metadata,
         chunk_count=len(chunks),
+        page_count=parsed.page_count,
+        image_only_pages=parsed.image_only_pages,
+        replaces=request.replaces,
         created_at=now,
         updated_at=now,
     )
@@ -182,6 +187,10 @@ def _category_for(error: KnowledgeError) -> KnowledgeErrorCategory:
         return KnowledgeErrorCategory.RESOURCE_TOO_LARGE
     if isinstance(error, ParsingError):
         return KnowledgeErrorCategory.PARSING_ERROR
+    if isinstance(error, OcrRequiredError):
+        return KnowledgeErrorCategory.OCR_REQUIRED
+    if isinstance(error, CancelledError):
+        return KnowledgeErrorCategory.CANCELLED
     if isinstance(error, ExtractionError):
         return KnowledgeErrorCategory.EXTRACTION_ERROR
     if isinstance(error, ChunkingError):

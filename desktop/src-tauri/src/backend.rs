@@ -26,6 +26,8 @@ pub const PORT_ENV: &str = "SAM_BACKEND_PORT";
 pub const MIN_TOKEN_CHARS: usize = 32;
 
 pub const MAX_REQUEST_BYTES: usize = 30_000_000;
+/// A Knowledge Library document (50 MB) as base64 plus a small envelope.
+pub const MAX_LIBRARY_REQUEST_BYTES: usize = 70_000_000;
 pub const MAX_RESPONSE_BYTES: u64 = 40_000_000;
 pub const SHORT_TIMEOUT: Duration = Duration::from_secs(20);
 pub const LONG_TIMEOUT: Duration = Duration::from_secs(120);
@@ -88,11 +90,67 @@ pub enum Route {
     SpeechSettings,
     SpeechPreview,
     SpeechPlay,
+    LibraryList,
+    LibraryImport,
+    LibraryCancel,
+    LibraryDismiss,
+    LibraryDetail,
+    LibrarySearch,
+    LibraryReindex,
+    LibraryScope,
+    LibraryInstallModel,
+    ModelsMode,
+    VoiceStream,
+    VoiceLab,
+    VoiceLabChoose,
+    VoiceLabRegion,
+    VoiceLabInstall,
+    VoiceLabPreview,
+    LanguageSettings,
+    LanguageSet,
+    LocalAi,
+    LocalAiInstall,
+    LocalAiModel,
+    LocalAiMode,
+    LocalAiTest,
+    Apps,
+    AppsAccess,
+    AppsLaunch,
+    AppsPlace,
+    AppsOsSettings,
 }
 
 impl Route {
     #[cfg(test)]
-    pub const ALL: [Route; 55] = [
+    pub const ALL: [Route; 83] = [
+        Route::LibraryList,
+        Route::LibraryImport,
+        Route::LibraryCancel,
+        Route::LibraryDismiss,
+        Route::LibraryDetail,
+        Route::LibrarySearch,
+        Route::LibraryReindex,
+        Route::LibraryScope,
+        Route::LibraryInstallModel,
+        Route::ModelsMode,
+        Route::VoiceStream,
+        Route::VoiceLab,
+        Route::VoiceLabChoose,
+        Route::VoiceLabRegion,
+        Route::VoiceLabInstall,
+        Route::VoiceLabPreview,
+        Route::LanguageSettings,
+        Route::LanguageSet,
+        Route::LocalAi,
+        Route::LocalAiInstall,
+        Route::LocalAiModel,
+        Route::LocalAiMode,
+        Route::LocalAiTest,
+        Route::Apps,
+        Route::AppsAccess,
+        Route::AppsLaunch,
+        Route::AppsPlace,
+        Route::AppsOsSettings,
         Route::SpeechStatus,
         Route::SpeechSettings,
         Route::SpeechPreview,
@@ -207,6 +265,34 @@ impl Route {
             Route::SpeechSettings => "/desktop/v1/speech/settings",
             Route::SpeechPreview => "/desktop/v1/speech/preview",
             Route::SpeechPlay => "/desktop/v1/speech/play",
+            Route::LibraryList => "/desktop/v1/knowledge/library",
+            Route::LibraryImport => "/desktop/v1/knowledge/library/import",
+            Route::LibraryCancel => "/desktop/v1/knowledge/library/cancel",
+            Route::LibraryDismiss => "/desktop/v1/knowledge/library/dismiss",
+            Route::LibraryDetail => "/desktop/v1/knowledge/library/detail",
+            Route::LibrarySearch => "/desktop/v1/knowledge/library/search",
+            Route::LibraryReindex => "/desktop/v1/knowledge/library/reindex",
+            Route::LibraryScope => "/desktop/v1/knowledge/library/scope",
+            Route::LibraryInstallModel => "/desktop/v1/knowledge/library/install-model",
+            Route::ModelsMode => "/desktop/v1/models/mode",
+            Route::VoiceLab => "/desktop/v1/speech/voices",
+            Route::VoiceLabChoose => "/desktop/v1/speech/voices/choose",
+            Route::VoiceLabRegion => "/desktop/v1/speech/voices/region",
+            Route::VoiceLabInstall => "/desktop/v1/speech/voices/install",
+            Route::VoiceLabPreview => "/desktop/v1/speech/voices/preview",
+            Route::LanguageSettings => "/desktop/v1/language",
+            Route::LanguageSet => "/desktop/v1/language/set",
+            Route::LocalAi => "/desktop/v1/local-ai",
+            Route::LocalAiInstall => "/desktop/v1/local-ai/install",
+            Route::LocalAiModel => "/desktop/v1/local-ai/model",
+            Route::LocalAiMode => "/desktop/v1/local-ai/mode",
+            Route::LocalAiTest => "/desktop/v1/local-ai/test",
+            Route::Apps => "/desktop/v1/apps",
+            Route::AppsAccess => "/desktop/v1/apps/access",
+            Route::AppsLaunch => "/desktop/v1/apps/open",
+            Route::AppsPlace => "/desktop/v1/apps/place",
+            Route::AppsOsSettings => "/desktop/v1/apps/os-settings",
+            Route::VoiceStream => "/desktop/v1/voice/stream",
         }
     }
 
@@ -223,6 +309,7 @@ impl Route {
                 | Route::ProfessionalProfile
                 | Route::ProactiveOverview
                 | Route::CareerOverview
+                | Route::LibraryList
         )
     }
 
@@ -235,7 +322,10 @@ impl Route {
             | Route::KnowledgeIngest
             | Route::ProfessionalIngest
             | Route::IdentityEnrollSample
-            | Route::GuestStart => LONG_TIMEOUT,
+            | Route::GuestStart
+            | Route::LocalAiTest
+            | Route::LocalAiMode
+            | Route::LocalAiInstall => LONG_TIMEOUT,
             _ => SHORT_TIMEOUT,
         }
     }
@@ -353,7 +443,12 @@ impl Backend {
             (_, true) => None,
             (Some(value), false) => {
                 let bytes = serde_json::to_vec(value).map_err(|_| BridgeError::Invalid)?;
-                if bytes.len() > MAX_REQUEST_BYTES {
+                let limit = if route == Route::LibraryImport {
+                    MAX_LIBRARY_REQUEST_BYTES
+                } else {
+                    MAX_REQUEST_BYTES
+                };
+                if bytes.len() > limit {
                     return Err(BridgeError::TooLarge);
                 }
                 Some(bytes)

@@ -84,6 +84,7 @@ class PermissionResource(StrEnum):
     PROFESSIONAL = "professional"
     PROACTIVE = "proactive"
     CAREER = "career"
+    APPLICATION = "application"
 
 
 class RiskLevel(StrEnum):

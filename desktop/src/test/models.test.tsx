@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { BridgeError } from "../bridge/bridge";
 import type { ProvidersStatus } from "../bridge/types";
 import { baseProviders, mockBridge, renderApp } from "./helpers";
@@ -223,5 +223,36 @@ describe("Persian AI Providers UI", () => {
     expect(screen.getByLabelText(/ارسال محتوای خصوصی به سطح رایگان Gemini/)).toBeInTheDocument();
     // Technical names stay in Latin inside Persian text; nothing is transliterated.
     expect(screen.getByRole("option", { name: "Gemini (Free Tier)" })).toBeInTheDocument();
+  });
+});
+
+describe("AI model thinking modes", () => {
+  const withModes = {
+    ...baseProviders,
+    reasoning_mode: "balanced" as const,
+    reasoning_modes: [
+      { mode: "fast" as const, model: "Claude Haiku 5.5", effort: "low", backup_model: null, available: true },
+      { mode: "balanced" as const, model: "Claude Opus 5.5", effort: "medium", backup_model: "Claude Sonnet 5.5", available: true },
+      { mode: "deep" as const, model: "Claude Opus 5.5", effort: "high", backup_model: "Claude Sonnet 5.5", available: true },
+    ],
+    reasoning_provider: "Claude subscription",
+    cost_class: "subscription" as const,
+    last_served_model: "Claude Opus 5.5",
+  };
+
+  it("shows only the available subscription models and switches by named mode", async () => {
+    const setReasoningMode = vi.fn(async () => ({ ...withModes, reasoning_mode: "deep" as const }));
+    const bridge = mockBridge({ providersStatus: vi.fn(async () => withModes), setReasoningMode });
+    renderApp(bridge);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Settings" }));
+    const group = await screen.findByRole("radiogroup", { name: "Thinking mode" });
+    expect(group).toHaveTextContent("Claude Haiku 5.5");
+    expect(group).not.toHaveTextContent(/fable/i);
+    expect(screen.getByText(/no usage-based billing/)).toBeInTheDocument();
+    expect(screen.getByTestId("last-served-model")).toHaveTextContent("Claude Opus 5.5");
+    await user.click(screen.getByRole("radio", { name: /Deep/ }));
+    await waitFor(() => expect(setReasoningMode).toHaveBeenCalledWith("deep"));
+    expect(screen.getByRole("radio", { name: /Deep/ })).toBeChecked();
   });
 });

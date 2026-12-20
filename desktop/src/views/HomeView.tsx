@@ -19,7 +19,8 @@ import type { ViewId } from "./viewIds";
  * a compact overlay.
  */
 export function HomeView({ onNavigate }: { onNavigate: (view: ViewId) => void }) {
-  const { t, identity } = useSam();
+  const { t, identity, status } = useSam();
+  const devBypass = status?.voice_identity_mode === "development_bypass";
   const session = useSession();
   const [panelOpen, setPanelOpen] = useState(false);
   const [typing, setTyping] = useState(false);
@@ -29,6 +30,16 @@ export function HomeView({ onNavigate }: { onNavigate: (view: ViewId) => void })
   return (
     <div className="home" data-panel={panelOpen ? "open" : "closed"}>
       <section className="home-stage" aria-label="Sam">
+        {devBypass ? (
+          <span className="dev-voice-badge" role="status" title={t("devVoice.notice")}>
+            {t("devVoice.badge")}
+          </span>
+        ) : null}
+        {status?.on_device ? (
+          <span className="on-device-badge" role="status" title="Local private: Sam's AI runs only on this Mac">
+            ON DEVICE
+          </span>
+        ) : null}
         <div className="home-top">
           {attention ? (
             <button
@@ -59,6 +70,7 @@ export function HomeView({ onNavigate }: { onNavigate: (view: ViewId) => void })
           level={session.level}
           attention={attention}
           guest={identity?.guest.active === true}
+          reply={session.exchange?.reply?.text ?? null}
         />
         <TransientTranscript onOpenHistory={() => onNavigate("history")} />
         <VoiceControl onType={() => setTyping(true)} onSetup={() => onNavigate("settings")} />

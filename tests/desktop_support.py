@@ -69,6 +69,8 @@ class Bridge:
         clock: Any = None,
         model_router: Any = None,
         model_settings: Any = None,
+        voice_identity_mode: str = "owner_verified",
+        speech_profile_id: str = "sam_default",
     ) -> None:
         self.agent = agent or StubAgent()
         self.stt = stt
@@ -76,6 +78,8 @@ class Bridge:
         settings = Settings(
             desktop_bridge_token=SecretStr(token) if token else None,
             desktop_step_up_secret=SecretStr(step_up) if step_up else None,
+            voice_identity_mode=voice_identity_mode,
+            knowledge_embeddings="off",  # type: ignore[arg-type]
         )
         self.settings = settings
         profiles = None
@@ -83,7 +87,7 @@ class Bridge:
             profiles = TrustedVoiceProfiles(
                 [
                     TrustedVoiceProfile(
-                        profile_id="sam_default",
+                        profile_id=speech_profile_id,
                         provider_id=tts.provider_id,
                         provider_voice_reference="abcdef0123456789abcdef0123456789",
                         provider_model="s2.1-pro-free",

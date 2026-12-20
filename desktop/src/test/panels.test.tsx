@@ -74,10 +74,15 @@ describe("Permissions", () => {
     await goto("Permissions");
     await screen.findByText("default:retrieve");
     const main = screen.getByRole("main");
-    expect(within(main).queryByRole("button", { name: /grant|allow|approve|add|create|enable/i })).toBeNull();
-    expect(within(main).queryByRole("textbox")).toBeNull();
-    expect(within(main).queryByRole("checkbox")).toBeNull();
-    expect(screen.getByText(/can't grant, widen or bypass/i)).toBeInTheDocument();
+    // Reviewed exception: Access & Permissions → Applications edits the
+    // owner's trusted per-app decisions (enforced by the PermissionEngine).
+    // Nothing else on the page can create or widen a permission.
+    const apps = await screen.findByRole("heading", { name: "Applications" });
+    const outside = (els: HTMLElement[]) => els.filter((el) => !apps.closest("section")?.contains(el));
+    expect(outside(within(main).queryAllByRole("button", { name: /grant|allow|approve|add|create|enable/i }))).toEqual([]);
+    expect(outside(within(main).queryAllByRole("textbox"))).toEqual([]);
+    expect(outside(within(main).queryAllByRole("checkbox"))).toEqual([]);
+    expect(screen.getByText(/Sam's AI can't change any of\s+this/i)).toBeInTheDocument();
   });
 
   it("does not show Revoke for an already-revoked grant", async () => {
@@ -114,7 +119,11 @@ describe("Activity", () => {
       }),
     );
     await goto("Activity");
-    expect(await screen.findByText("Permission checked: Knowledge read")).toBeInTheDocument();
+    expect(await screen.findByText("<i>Knowledge removal</i>")).toBeInTheDocument();
+    // Routine allowed checks are implementation detail: one click away.
+    expect(screen.queryByText("Permission checked: Knowledge read")).toBeNull();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Show details (1)" }));
+    expect(screen.getByText("Permission checked: Knowledge read")).toBeInTheDocument();
     expect(screen.getByText("<i>Knowledge removal</i>")).toBeInTheDocument();
     expect(document.querySelector("i")).toBeNull();
     expect(screen.getByText(/never message text/i)).toBeInTheDocument();

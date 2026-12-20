@@ -198,7 +198,118 @@ V4 = Migration(
     ),
 )
 
-MIGRATIONS: tuple[Migration, ...] = (V1, V2, V3, V4)
+# V5: enumerated owner choices (AI mode, Sam Voice provider/voice/rate/style,
+# barge-in), the Knowledge vector index, and owner-chosen folders. The settings
+# key list stays CLOSED (code constants only); per-key values are validated in
+# ``sam.storage.settings`` before any write, and on every read.
+_V5_KEYS = (
+    "proactive.scheduler.persistent",
+    "voice.activation",
+    "voice.responses",
+    "voice.external_speech",
+    "model.reasoning_mode",
+    "voice.provider",
+    "voice.rate",
+    "voice.style",
+    "voice.barge_in",
+    "voice.premium_vendor",
+    "voice.local_voice",
+    "voice.premium_voice",
+)
+V5 = Migration(
+    5,
+    "owner_choices_knowledge_vectors_folders",
+    (
+        """CREATE TABLE owner_settings_v5 (
+            key TEXT PRIMARY KEY CHECK (key IN ("""
+        + ", ".join(f"'{k}'" for k in _V5_KEYS)
+        + """)),
+            value TEXT NOT NULL CHECK (length(value) BETWEEN 1 AND 120),
+            updated_at TEXT NOT NULL
+        )""",
+        """INSERT INTO owner_settings_v5 (key, value, updated_at)
+            SELECT key, value, updated_at FROM owner_settings""",
+        "DROP TABLE owner_settings",
+        "ALTER TABLE owner_settings_v5 RENAME TO owner_settings",
+        # Derived data only: rebuilt from chunks if missing. Deleted with its
+        # resource. Never contains document text.
+        """CREATE TABLE knowledge_vectors (
+            chunk_id TEXT PRIMARY KEY CHECK (length(chunk_id) BETWEEN 1 AND 200),
+            resource_id TEXT NOT NULL CHECK (length(resource_id) BETWEEN 1 AND 100),
+            model TEXT NOT NULL CHECK (length(model) BETWEEN 1 AND 100),
+            text_sha256 TEXT NOT NULL CHECK (length(text_sha256) = 64),
+            vector BLOB NOT NULL CHECK (length(vector) <= 16384)
+        )""",
+        "CREATE INDEX knowledge_vectors_resource ON knowledge_vectors (resource_id)",
+        """CREATE TABLE allowed_folders (
+            path TEXT PRIMARY KEY CHECK (length(path) BETWEEN 1 AND 1024),
+            label TEXT NOT NULL CHECK (length(label) BETWEEN 1 AND 300),
+            added_at TEXT NOT NULL
+        )""",
+    ),
+)
+
+# V6: per-language Sam voices (Voice Lab) and the Azure Speech region. Same
+# closed-key rebuild; every existing row is copied.
+_V6_KEYS = (*_V5_KEYS, "voice.en_voice", "voice.fa_voice", "voice.azure_region")
+V6 = Migration(
+    6,
+    "per_language_voices",
+    (
+        """CREATE TABLE owner_settings_v6 (
+            key TEXT PRIMARY KEY CHECK (key IN ("""
+        + ", ".join(f"'{k}'" for k in _V6_KEYS)
+        + """)),
+            value TEXT NOT NULL CHECK (length(value) BETWEEN 1 AND 120),
+            updated_at TEXT NOT NULL
+        )""",
+        """INSERT INTO owner_settings_v6 (key, value, updated_at)
+            SELECT key, value, updated_at FROM owner_settings""",
+        "DROP TABLE owner_settings",
+        "ALTER TABLE owner_settings_v6 RENAME TO owner_settings",
+    ),
+)
+
+# V7: the language lock (default conversation language, temporary-language
+# permission) and Local AI (routing mode, on-device model). Same closed-key
+# rebuild; every existing row is copied.
+_V7_KEYS = (
+    *_V6_KEYS,
+    "language.default",
+    "language.allow_temporary",
+    "model.routing_mode",
+    "model.local_model",
+)
+V7 = Migration(
+    7,
+    "language_lock_and_local_ai",
+    (
+        """CREATE TABLE owner_settings_v7 (
+            key TEXT PRIMARY KEY CHECK (key IN ("""
+        + ", ".join(f"'{k}'" for k in _V7_KEYS)
+        + """)),
+            value TEXT NOT NULL CHECK (length(value) BETWEEN 1 AND 120),
+            updated_at TEXT NOT NULL
+        )""",
+        """INSERT INTO owner_settings_v7 (key, value, updated_at)
+            SELECT key, value, updated_at FROM owner_settings""",
+        "DROP TABLE owner_settings",
+        "ALTER TABLE owner_settings_v7 RENAME TO owner_settings",
+        # Owner-approved Mac applications and named places (folders).
+        """CREATE TABLE app_access (
+            bundle_id TEXT PRIMARY KEY CHECK (length(bundle_id) BETWEEN 2 AND 155),
+            state TEXT NOT NULL CHECK (state IN ('allowed', 'confirm')),
+            updated_at TEXT NOT NULL
+        )""",
+        """CREATE TABLE app_places (
+            name TEXT PRIMARY KEY CHECK (length(name) BETWEEN 1 AND 60),
+            path TEXT NOT NULL CHECK (length(path) BETWEEN 1 AND 1024),
+            updated_at TEXT NOT NULL
+        )""",
+    ),
+)
+
+MIGRATIONS: tuple[Migration, ...] = (V1, V2, V3, V4, V5, V6, V7)
 CURRENT_VERSION = MIGRATIONS[-1].version
 
 assert [m.version for m in MIGRATIONS] == list(range(1, len(MIGRATIONS) + 1))

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-sam-local-ai-install"
+description = "Enables the sam_local_ai_install command without any pre-configured scope."
+commands.allow = ["sam_local_ai_install"]
+
+[[permission]]
+identifier = "deny-sam-local-ai-install"
+description = "Denies the sam_local_ai_install command without any pre-configured scope."
+commands.deny = ["sam_local_ai_install"]

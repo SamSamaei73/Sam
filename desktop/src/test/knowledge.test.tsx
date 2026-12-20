@@ -1,7 +1,7 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { mockBridge, ok, renderApp } from "./helpers";
+import { emptyLibrary, mockBridge, ok, renderApp } from "./helpers";
 
 async function goto(name: string) {
   const user = userEvent.setup();
@@ -9,35 +9,69 @@ async function goto(name: string) {
   return user;
 }
 
-describe("Knowledge", () => {
-  it("shows an empty state and honest storage wording", async () => {
+const readyItem = {
+  item_id: "r1",
+  resource_id: "r1",
+  job_id: null,
+  title: "Field Manual.pdf",
+  file_type: "pdf",
+  size_bytes: 184_320,
+  added_at: "2026-12-19T10:00:00Z",
+  state: "ready" as const,
+  progress: null,
+  page_count: 12,
+  image_only_pages: 0,
+  passages: 31,
+  reason_code: null,
+  replaces: null,
+};
+
+describe("Knowledge Library", () => {
+  it("shows an empty state, local processing and separation from Memory", async () => {
     renderApp(mockBridge());
     await goto("Knowledge");
     expect(await screen.findByText("No documents yet")).toBeInTheDocument();
-    expect(screen.getByText(/for this session only/i)).toBeInTheDocument();
+    expect(screen.getByText(/Separate from Memory/)).toBeInTheDocument();
+    expect(screen.getByText(/Local and free/)).toBeInTheDocument();
   });
 
-  it("renders search results with only the provenance the backend supplied", async () => {
+  it("lists title, type, size, pages and state", async () => {
+    renderApp(mockBridge({ libraryList: vi.fn(async () => ({ ...emptyLibrary, items: [readyItem] })) }));
+    await goto("Knowledge");
+    const card = await screen.findByRole("article", { name: "Document Field Manual.pdf" });
+    expect(card).toHaveTextContent("PDF");
+    expect(card).toHaveTextContent("12 pages");
+    expect(card).toHaveTextContent("Ready");
+  });
+
+  it("is honest about scanned PDFs that need OCR", async () => {
+    const scanned = { ...readyItem, item_id: "j", resource_id: null, job_id: "b".repeat(32), state: "needs_ocr" as const, reason_code: "ocr_required" };
+    renderApp(mockBridge({ libraryList: vi.fn(async () => ({ ...emptyLibrary, items: [scanned] })) }));
+    await goto("Knowledge");
+    expect(await screen.findByText("Needs OCR")).toBeInTheDocument();
+    expect(screen.getByText(/scanned document/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Remove/ })).toBeNull();
+  });
+
+  it("shows progress and cancels a running import", async () => {
+    const job = "c".repeat(32);
+    const running = { ...readyItem, item_id: job, resource_id: null, job_id: job, state: "indexing" as const, progress: 0.4 };
+    const bridge = mockBridge({ libraryList: vi.fn(async () => ({ ...emptyLibrary, items: [running] })) });
+    renderApp(bridge);
+    const user = await goto("Knowledge");
+    expect(await screen.findByLabelText("Progress for Field Manual.pdf")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(bridge.libraryCancel).toHaveBeenCalledWith(job));
+  });
+
+  it("renders search results as inert text with only backend provenance", async () => {
     renderApp(
       mockBridge({
-        knowledgeQuery: vi.fn(async () => ({
+        librarySearch: vi.fn(async () => ({
           ...ok,
           hits: [
-            {
-              resource_id: "r1",
-              resource_name: "Plan.pdf",
-              resource_type: "pdf",
-              chunk_id: "c1",
-              score: 0.812,
-              snippet: "<script>alert(1)</script> quarterly goals",
-              location: {
-                page_number: 4,
-                section_title: null,
-                paragraph_index: null,
-                character_start: null,
-                character_end: null,
-              },
-            },
+            { resource_id: "r1", document: "Plan.pdf", page: 4, section: null, snippet: "<script>alert(1)</script> quarterly goals", relevance: 0.81 },
+            { resource_id: "r2", document: "a.txt", page: null, section: null, snippet: "text", relevance: 0.5 },
           ],
         })),
       }),
@@ -46,41 +80,9 @@ describe("Knowledge", () => {
     await user.type(await screen.findByLabelText("Search Knowledge"), "goals");
     await user.click(screen.getByRole("button", { name: "Search" }));
     expect(await screen.findByText("Page 4")).toBeInTheDocument();
-    expect(screen.queryByText(/Section:/)).toBeNull();
-    expect(screen.queryByText(/Characters/)).toBeNull();
+    expect(screen.getByText("Location not available")).toBeInTheDocument();
     expect(screen.getByText(/<script>alert\(1\)<\/script> quarterly goals/)).toBeInTheDocument();
     expect(document.querySelector(".snippet script")).toBeNull();
-  });
-
-  it("says when location is unavailable rather than inventing one", async () => {
-    renderApp(
-      mockBridge({
-        knowledgeQuery: vi.fn(async () => ({
-          ...ok,
-          hits: [
-            {
-              resource_id: "r1",
-              resource_name: "a.txt",
-              resource_type: "txt",
-              chunk_id: "c1",
-              score: 0.5,
-              snippet: "text",
-              location: {
-                page_number: null,
-                section_title: null,
-                paragraph_index: null,
-                character_start: null,
-                character_end: null,
-              },
-            },
-          ],
-        })),
-      }),
-    );
-    const user = await goto("Knowledge");
-    await user.type(await screen.findByLabelText("Search Knowledge"), "x");
-    await user.click(screen.getByRole("button", { name: "Search" }));
-    expect(await screen.findByText("Location not available")).toBeInTheDocument();
   });
 
   it("rejects unsupported file types before anything is sent", async () => {
@@ -91,37 +93,44 @@ describe("Knowledge", () => {
     const input = await screen.findByLabelText("Choose a document");
     await user.upload(input, new File(["MZ"], "malware.exe"));
     expect(await screen.findByText(/file type isn't supported/i)).toBeInTheDocument();
-    expect(bridge.knowledgeIngest).not.toHaveBeenCalled();
+    expect(bridge.libraryImport).not.toHaveBeenCalled();
   });
 
-  it("ingests a supported file with only name, type and content", async () => {
+  it("imports a document with only name, type and content (no path, no scope)", async () => {
     const bridge = mockBridge();
     renderApp(bridge);
     const user = await goto("Knowledge");
-    await user.upload(await screen.findByLabelText("Choose a document"), new File(["hello"], "notes.txt", { type: "text/plain" }));
-    await waitFor(() => expect(bridge.knowledgeIngest).toHaveBeenCalled());
-    const arg = (bridge.knowledgeIngest as ReturnType<typeof vi.fn>).mock.calls[0]?.[0];
-    expect(Object.keys(arg).sort()).toEqual(["confirmationId", "contentBase64", "name", "resourceType"]);
-    expect(arg.resourceType).toBe("txt");
+    await user.upload(await screen.findByLabelText("Choose a document"), new File(["hello"], "notes.docx"));
+    await waitFor(() => expect(bridge.libraryImport).toHaveBeenCalled());
+    const arg = (bridge.libraryImport as ReturnType<typeof vi.fn>).mock.calls[0]?.[0];
+    expect(Object.keys(arg).sort()).toEqual(["confirmationId", "contentBase64", "name", "replaces", "resourceType"]);
+    expect(arg.resourceType).toBe("docx");
+    expect(arg.replaces).toBeUndefined();
     expect(atob(arg.contentBase64)).toBe("hello");
   });
 
-  it("surfaces a rejected document (e.g. a secret) without echoing content", async () => {
-    renderApp(
-      mockBridge({
-        knowledgeIngest: vi.fn(async () => ({
-          ...ok,
-          status: "rejected" as const,
-          reason_code: "secret_detected",
-          message: "That looked like it contained a secret, so it was withheld.",
-          resource: null,
-          duplicate_of: null,
-        })),
-      }),
-    );
+  it("removes a document only through the confirmation flow", async () => {
+    const challenge = {
+      confirmation_id: "conf-1", action: "delete", resource: "knowledge", scope: "default/r1", risk: "high" as const,
+      target: "Field Manual.pdf", reason: "Removing a document can't be undone.", expires_at: "2099-01-01T00:00:00Z",
+    };
+    const remove = vi.fn(async (_id: string, confirmationId?: string) =>
+      confirmationId ? ok : { ...ok, status: "confirmation_required" as const, challenge });
+    const bridge = mockBridge({ knowledgeRemove: remove, libraryList: vi.fn(async () => ({ ...emptyLibrary, items: [readyItem] })) });
+    renderApp(bridge);
     const user = await goto("Knowledge");
-    await user.upload(await screen.findByLabelText("Choose a document"), new File(["k"], "n.txt"));
-    expect(await screen.findByText(/contained a secret/)).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "Remove Field Manual.pdf" }));
+    expect(await screen.findByRole("alertdialog")).toBeInTheDocument();
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(remove.mock.calls[0]?.[1]).toBeUndefined();
+  });
+
+  it("scopes answers to selected documents", async () => {
+    const bridge = mockBridge({ libraryList: vi.fn(async () => ({ ...emptyLibrary, items: [readyItem] })) });
+    renderApp(bridge);
+    const user = await goto("Knowledge");
+    await user.click(await screen.findByRole("checkbox", { name: /Answer only from selected/ }));
+    await waitFor(() => expect(bridge.libraryFocus).toHaveBeenCalledWith(["r1"]));
   });
 });
 

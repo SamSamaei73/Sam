@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-sam-apps-place"
+description = "Enables the sam_apps_place command without any pre-configured scope."
+commands.allow = ["sam_apps_place"]
+
+[[permission]]
+identifier = "deny-sam-apps-place"
+description = "Denies the sam_apps_place command without any pre-configured scope."
+commands.deny = ["sam_apps_place"]

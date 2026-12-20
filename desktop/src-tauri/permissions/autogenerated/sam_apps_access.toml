@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-sam-apps-access"
+description = "Enables the sam_apps_access command without any pre-configured scope."
+commands.allow = ["sam_apps_access"]
+
+[[permission]]
+identifier = "deny-sam-apps-access"
+description = "Denies the sam_apps_access command without any pre-configured scope."
+commands.deny = ["sam_apps_access"]

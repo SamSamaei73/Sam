@@ -59,9 +59,39 @@ const COMMANDS: &[&str] = &[
     "sam_voice_models_install",
     "sam_owner_setup",
     "sam_restart_backend",
+    "sam_library_list",
+    "sam_library_import",
+    "sam_library_cancel",
+    "sam_library_dismiss",
+    "sam_library_detail",
+    "sam_library_search",
+    "sam_library_reindex",
+    "sam_library_scope",
+    "sam_library_install_model",
+    "sam_models_mode",
+    "sam_voice_stream",
+    "sam_voice_lab",
+    "sam_voice_lab_choose",
+    "sam_voice_lab_region",
+    "sam_voice_lab_install",
+    "sam_voice_lab_preview",
+    "sam_language_settings",
+    "sam_language_set",
+    "sam_local_ai",
+    "sam_local_ai_install",
+    "sam_local_ai_model",
+    "sam_local_ai_mode",
+    "sam_local_ai_test",
+    "sam_apps",
+    "sam_apps_access",
+    "sam_apps_launch",
+    "sam_apps_place",
+    "sam_apps_os_settings",
 ];
 
 fn main() {
+    // Development Voice Test Mode is a COMPILE-TIME choice (see sidecar.rs).
+    println!("cargo:rerun-if-env-changed=SAM_DEV_VOICE_IDENTITY_BYPASS");
     tauri_build::try_build(
         tauri_build::Attributes::new()
             .app_manifest(tauri_build::AppManifest::new().commands(COMMANDS)),

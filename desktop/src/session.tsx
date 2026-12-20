@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { BridgeError, toBridgeError } from "./bridge/bridge";
-import type { OperationResult, ResponseLanguage, VoiceSetupState } from "./bridge/types";
+import type { AppActionResponse, Challenge, OperationResult, ResponseLanguage, VoiceSetupState, VoiceStreamResponse, LabLanguage } from "./bridge/types";
 import type { ChatMessage } from "./components/MessageBubble";
 import { translate } from "./i18n/strings";
 import { playSynthesizedAudio, type Playback } from "./lib/audioPlayback";
@@ -195,7 +195,8 @@ interface SessionValue {
   speechIssue: string | null;
   identityIssue: string | null;
   previewingVoice: boolean;
-  previewSamVoice: () => Promise<void>;
+  /** Preview Sam's voice; with ``lab``, the fixed phrase in one exact voice. */
+  previewSamVoice: (lab?: { language: LabLanguage; voiceId: string }) => Promise<void>;
   speak: (message: ChatMessage) => Promise<void>;
   stopSpeaking: () => void;
   profileFor: (language: ResponseLanguage) => string | null;
@@ -209,6 +210,15 @@ interface SessionValue {
 }
 
 const SessionContext = createContext<SessionValue | null>(null);
+
+const STREAM_POLL_MS = 120;
+
+/** 128 random bits as lowercase hex: an opaque, single-use speech stream id. */
+export function newStreamId(): string {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
 
 export function useSession(): SessionValue {
   const value = useContext(SessionContext);
@@ -372,6 +382,7 @@ export function SessionProvider({
                 status: "ok",
                 language: result.language,
                 direction: result.direction,
+                citations: result.citations ?? [],
               })
             : null;
           setExchange({ heard, reply });
@@ -448,6 +459,35 @@ export function SessionProvider({
     publishLevel(0);
   }, [publishLevel]);
 
+  /**
+   * An app that the owner set to CONFIRM REQUIRED: show the standard
+   * confirmation dialog. Approving records the owner's answer; the retry
+   * names only the pending action and the PermissionEngine decides again.
+   */
+  const confirmAppAction = useCallback(
+    async (challenge: Challenge) => {
+      const pending: AppActionResponse = {
+        status: "confirmation_required",
+        reason_code: "confirmation_required",
+        message: null,
+        reference_id: null,
+        challenge,
+        app_name: challenge.target,
+        confirmation_id: challenge.confirmation_id,
+      };
+      const outcome = await confirmable((confirmationId) =>
+        confirmationId ? bridge.launchApp(null, confirmationId) : Promise.resolve(pending),
+      );
+      const name = outcome.app_name ?? challenge.target ?? "the app";
+      append({
+        role: outcome.status === "ok" ? "sam" : "notice",
+        text: outcome.status === "ok" ? `Opened ${name}.` : outcome.message ?? `${name} wasn't opened.`,
+        status: outcome.status === "ok" ? "ok" : "failed",
+      });
+    },
+    [append, bridge, confirmable],
+  );
+
   const sendText = useCallback(
     async (text: string, privateMessage: boolean) => {
       setError(null);
@@ -465,8 +505,10 @@ export function SessionProvider({
             referenceId: result.reference_id,
             language: result.language,
             direction: result.direction,
+            citations: result.citations ?? [],
           });
           setExchange({ heard, reply });
+          if (result.challenge) await confirmAppAction(result.challenge);
         } else {
           const notice = append({
             role: "notice",
@@ -484,7 +526,7 @@ export function SessionProvider({
         setTextSending(false);
       }
     },
-    [append, bridge, prefs.responseLanguage, setError],
+    [append, bridge, confirmAppAction, prefs.responseLanguage, setError],
   );
 
   const profiles = status?.speech_profiles;
@@ -560,7 +602,42 @@ export function SessionProvider({
     });
   }, [bridge, setError]);
 
-  const previewSamVoice = useCallback(async () => {
+  /**
+   * Plays a streamed reply: Sam's backend turns the model's answer into
+   * phrases while it is still generating; each phrase is an ordinary speech
+   * ticket, played in order. Polling stops when the stream is done, when the
+   * turn is superseded (Stop, barge-in, new turn), or when the turn returned
+   * without a stream.
+   */
+  const playSpeechStream = useCallback(
+    async (streamId: string, isCurrent: () => boolean, turn: { state: "pending" | "streamed" | "none" }, onSpeak: () => void) => {
+      let after = 0;
+      const abandoned = () => turn.state === "none";
+      for (let round = 0; round < 3000 && isCurrent() && !abandoned(); round++) {
+        let result: VoiceStreamResponse | null;
+        try {
+          result = await bridge.voiceStream(streamId, after);
+        } catch {
+          result = null;
+        }
+        if (!isCurrent() || abandoned()) return;
+        if (result?.status === "ok") {
+          for (const speechId of result.speech_ids) {
+            onSpeak();
+            after++;
+            await playSpeechTicket(speechId, isCurrent);
+            if (!isCurrent()) return;
+          }
+          if (result.done && result.speech_ids.length === 0) return;
+          if (result.speech_ids.length > 0) continue;
+        } else if (turn.state !== "pending") return;
+        await new Promise((resolve) => setTimeout(resolve, STREAM_POLL_MS));
+      }
+    },
+    [bridge, playSpeechTicket],
+  );
+
+  const previewSamVoice = useCallback(async (lab?: { language: LabLanguage; voiceId: string }) => {
     stopSpeaking();
     const generation = speechGeneration.current;
     const isCurrent = () => generation === speechGeneration.current;
@@ -568,7 +645,9 @@ export function SessionProvider({
     setPreviewingVoice(true);
     setSpeechIssue(null);
     try {
-      const result = await bridge.previewSamVoice(language);
+      const result = lab
+        ? await bridge.previewLabVoice(lab.language, lab.voiceId)
+        : await bridge.previewSamVoice(language);
       if (!isCurrent()) return;
       if (result.status === "ok" && result.speech_id) await playSpeechTicket(result.speech_id, isCurrent);
       else setSpeechIssue(result.reason_code ?? "speech_failed");
@@ -678,6 +757,9 @@ export function SessionProvider({
 
   const activation = status?.voice_activation ?? "unavailable";
   const enrolled = identity?.available === true && identity.enrolled === true && identity.profile_compatible !== false;
+  // Development Voice Test Mode (set only by trusted startup configuration):
+  // owner enrollment is optional and never blocks the basic voice loop.
+  const devBypass = status?.voice_identity_mode === "development_bypass";
   // Owner voice setup still to do: its own state, never a generic block. Not
   // offered in Guest Mode (a guest can't set up or change the owner's voice).
   const setupState: VoiceSetupState | null =
@@ -686,10 +768,11 @@ export function SessionProvider({
         ? null
         : identity.setup_state
       : null;
-  const needsSetup = setupState !== null;
+  const needsSetup =
+    setupState !== null && !(devBypass && (setupState === "not_enrolled" || setupState === "setup_required"));
   const handsFreeOn =
     activation === "on" &&
-    enrolled &&
+    (enrolled || devBypass) &&
     micAvailable &&
     (connection === "connected" || connection === "degraded") &&
     homeActive &&
@@ -843,9 +926,18 @@ export function SessionProvider({
       try {
         if (contextEnd.current) await contextEnd.current;
         if (!isCurrent()) return;
-        const result = await confirmable((confirmationId) =>
-          bridge.voiceUtterance(audioBase64, confirmationId, prefs.responseLanguage, true, voiceContextId.current),
-        );
+        // Speak while Sam is still thinking: phrases arrive on a fresh,
+        // single-use stream (only on the first attempt of the turn).
+        const streamId = newStreamId();
+        const turn: { state: "pending" | "streamed" | "none" } = { state: "pending" };
+        const streamed = playSpeechStream(streamId, isCurrent, turn, () => setPhase("speaking"));
+        let firstAttempt = true;
+        const result = await confirmable((confirmationId) => {
+          const id = firstAttempt ? streamId : undefined;
+          firstAttempt = false;
+          return bridge.voiceUtterance(audioBase64, confirmationId, prefs.responseLanguage, true, voiceContextId.current, id);
+        });
+        turn.state = result.speech_stream === streamId ? "streamed" : "none";
         if (!isCurrent()) return;
         voiceContextId.current = result.status === "ok" ? result.conversation_id ?? undefined : undefined;
         if (result.status !== "ok") clearVoiceContext();
@@ -869,16 +961,19 @@ export function SessionProvider({
                 status: "ok",
                 language: result.language,
                 direction: result.direction,
+                citations: result.citations ?? [],
               })
             : null;
           setExchange({ heard, reply });
           if (reply) {
             setPhase("speaking");
-            await speakAutomatically(reply, isCurrent, result.speech_id);
+            if (turn.state === "streamed") await streamed;
+            else await speakAutomatically(reply, isCurrent, result.speech_id);
             if (result.speech_reason && result.speech_reason !== "automatic_speech_off") {
               setSpeechIssue(result.speech_reason);
             }
           }
+          if (result.challenge && result.speaker !== "guest") await confirmAppAction(result.challenge);
           if (isCurrent()) attend();
           return;
         }
@@ -932,7 +1027,7 @@ export function SessionProvider({
         sleep();
       }
     },
-    [append, attend, bridge, clearIdle, clearVoiceContext, confirmable, playSpeechTicket, prefs.responseLanguage, prefs.uiLanguage, refreshIdentity, setError, setPhase, sleep, speakAutomatically, speakLocally, samVoice],
+    [append, attend, bridge, clearIdle, clearVoiceContext, confirmAppAction, confirmable, playSpeechStream, playSpeechTicket, prefs.responseLanguage, prefs.uiLanguage, refreshIdentity, setError, setPhase, sleep, speakAutomatically, speakLocally, samVoice],
   );
 
   useEffect(() => {
@@ -977,11 +1072,12 @@ export function SessionProvider({
         const language = prefs.responseLanguage === "auto" ? lastVoiceLanguage.current ?? prefs.uiLanguage : prefs.responseLanguage;
         const result = await bridge.voiceWake(audioBase64, language);
         if (!isCurrent()) return;
-        setLastWake(result.wake ? (result.owner_verified ? "owner_verified" : result.reason_code ?? "owner_verification_failed") : result.reason_code ?? "not_wake_word");
+        const bypassWake = result.identity_mode === "development_bypass";
+        setLastWake(result.wake ? (result.owner_verified ? "owner_verified" : bypassWake && result.status === "ok" ? "development_bypass" : result.reason_code ?? "owner_verification_failed") : result.reason_code ?? "not_wake_word");
         wakeBusy.current = null;
         setCheckingWake(false);
         if (result.wake) void refreshIdentity();
-        if (result.status === "ok" && result.wake && result.owner_verified === true) {
+        if (result.status === "ok" && result.wake && (result.owner_verified === true || bypassWake)) {
           setOwnerWakes((count) => count + 1);
           if (check.samples >= MAX_RECORDING_SAMPLES) { rejectLongTurn(); return; }
           bufferedTurn.current = result.followed ? [segment, ...check.segments] : check.segments;

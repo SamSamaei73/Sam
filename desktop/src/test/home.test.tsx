@@ -122,7 +122,7 @@ describe("permission state", () => {
 
 describe("loading", () => {
   it("uses one centred loader for a loading view", async () => {
-    renderApp(mockBridge({ knowledgeList: vi.fn(() => new Promise(() => undefined)) as never }));
+    renderApp(mockBridge({ libraryList: vi.fn(() => new Promise(() => undefined)) as never }));
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: "Knowledge" }));
     const loader = await screen.findByRole("status", { name: "" });

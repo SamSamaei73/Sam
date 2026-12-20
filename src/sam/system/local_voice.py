@@ -8,6 +8,8 @@ import sys
 import time
 from threading import RLock
 
+_LABELLED_SAMANTHA = re.compile(r"Samantha \(English \([A-Za-z ]{1,24}\)\)")
+
 
 class InstalledVoiceCatalog:
     def __init__(self) -> None:
@@ -39,6 +41,13 @@ class InstalledVoiceCatalog:
                         if len(header) != 2:
                             continue
                         name, locale = header
+                        # macOS 27 lists the system voice as
+                        # "Samantha (English (US))"; `say -v Samantha` still
+                        # selects it. Normalise only that exact label shape.
+                        if re.fullmatch(
+                            r"Samantha \(English \([A-Za-z ]{1,24}\)\)", name
+                        ):
+                            name = "Samantha"
                         if (
                             not name
                             or name.startswith("-")

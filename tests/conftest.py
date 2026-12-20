@@ -40,6 +40,8 @@ PROVIDER_CREDENTIAL_ENV = frozenset(
         "ANTHROPIC_AUTH_TOKEN",
         "CLAUDE_CODE_OAUTH_TOKEN",
         "FISH_AUDIO_API_KEY",
+        "ELEVENLABS_API_KEY",
+        "AZURE_SPEECH_KEY",
         "GEMINI_API_KEY",
         "GOOGLE_API_KEY",
         "GOOGLE_GENAI_API_KEY",
@@ -126,6 +128,9 @@ def pytest_sessionstart(session: pytest.Session) -> None:
     ):
         _collection_environment.delenv(name, raising=False)
     _collection_environment.setenv("SAM_KEYCHAIN", "off")
+    # Locally installed models (the developer's own Application Support) never
+    # leak into tests: a test that needs the on-device voice injects a fake.
+    _collection_environment.setenv("LOCAL_NEURAL_VOICE", "off")
     _collection_environment.setattr(
         Settings,
         "settings_customise_sources",

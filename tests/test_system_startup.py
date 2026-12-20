@@ -160,7 +160,7 @@ def test_a_failed_migration_blocks_startup_and_keeps_data(
 def test_a_database_from_a_newer_sam_is_refused(tmp_path: Path) -> None:
     Sam(tmp_path).stop()
     db = Database(db_path(tmp_path))
-    db.connection.execute("PRAGMA user_version = 7")
+    db.connection.execute(f"PRAGMA user_version = {CURRENT_VERSION + 1}")
     db.close()
     sam = Sam(tmp_path)
     assert_blocked(sam, "schema_from_future")

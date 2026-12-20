@@ -16,6 +16,10 @@ Provenance (checked 2026-09):
 - Systran/faster-whisper-{small,medium,large-v3} -- MIT; CTranslate2
   conversions of OpenAI's multilingual Whisper (Persian ``fa`` supported). No
   English-only ``.en`` model is allowed.
+- Systran/faster-whisper-base -- MIT; the multilingual ``base`` conversion,
+  used ONLY as the fast local wake-word recognizer ("Sam"/"سام"; ~0.4 s per
+  clip on 4 CPU threads vs ~2 s for ``small``). Pinned 2026-12-19; its
+  tokenizer/vocabulary files are byte-identical to the other sizes.
 """
 
 from __future__ import annotations
@@ -96,6 +100,26 @@ _WHISPER_VOCAB = ModelFile(
 )
 
 STT_MODELS: dict[str, TrustedModel] = {
+    "base": TrustedModel(
+        "stt-base",
+        "Systran/faster-whisper-base",
+        "ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66",
+        "MIT",
+        (
+            ModelFile(
+                "config.json",
+                "56a6d8110d311f19c8f0471e562832c7527f146b567275bfca59fcf7c184da9a",
+                2_309,
+            ),
+            ModelFile(
+                "model.bin",
+                "d01c3014881c9c6f3133c182f3d2887eb6ca1c789a7538c5c007196857a0a6a9",
+                145_217_532,
+            ),
+            _WHISPER_TOK,
+            _WHISPER_VOCAB,
+        ),
+    ),
     "small": TrustedModel(
         "stt-small",
         "Systran/faster-whisper-small",

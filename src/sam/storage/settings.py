@@ -31,6 +31,71 @@ VOICE_ACTIVATION = "voice.activation"
 VOICE_RESPONSES = "voice.responses"
 VOICE_EXTERNAL = "voice.external_speech"
 
+# Enumerated owner choices. Every key has a FIXED set of allowed values here, in
+# code: a stored value outside that set (tampering, an old build) reads back as
+# the default, and writing one raises. Nothing a prompt or provider says can
+# reach this table; only owner-bound Desktop routes call ``set_choice``.
+CHOICES: dict[str, tuple[str, ...]] = {
+    "model.reasoning_mode": ("balanced", "fast", "deep"),
+    "voice.provider": ("local", "premium"),
+    "voice.rate": ("normal", "relaxed", "brisk"),
+    "voice.style": ("conversational", "neutral", "expressive"),
+    "voice.barge_in": ("on", "off"),
+    "voice.premium_vendor": ("elevenlabs", "openai"),
+    # Voice Lab: the voice for each language. The FIRST value is the default
+    # and is always LOCAL and free; cloud voices need the owner's key and
+    # external-speech consent, and are never selected automatically.
+    "voice.en_voice": ("macos-samantha", "tiny-ava-maya", "azure-ava", "elevenlabs"),
+    "voice.fa_voice": ("tiny-ava-mana", "azure-dilara", "azure-farid", "elevenlabs"),
+    # Language lock: the default conversation language (auto = English or
+    # Persian, following the owner) and whether an EXPLICIT owner request may
+    # add one temporary language to the current conversation (never saved).
+    "language.default": ("auto", "en", "fa"),
+    "language.allow_temporary": ("on", "off"),
+    # Local AI: where Sam's language model runs, and which on-device model.
+    "model.routing_mode": ("auto", "cloud_best", "local_private", "offline_only"),
+    "model.local_model": (
+        "auto",
+        "qwen3.5:2b",
+        "qwen3.5:4b",
+        "qwen3.5:9b",
+        "llama3.2:3b",
+        "llama3.1:8b",
+    ),
+    "voice.azure_region": (
+        "none",
+        "eastus",
+        "eastus2",
+        "westus",
+        "westus2",
+        "westeurope",
+        "northeurope",
+        "uksouth",
+        "francecentral",
+        "germanywestcentral",
+        "swedencentral",
+        "uaenorth",
+        "centralindia",
+        "southeastasia",
+        "japaneast",
+        "australiaeast",
+        "canadacentral",
+    ),
+}
+# Free-form but bounded choices (validated by their owner module).
+TEXT_CHOICES = frozenset({"voice.local_voice", "voice.premium_voice"})
+MAX_TEXT_CHOICE = 120
+
+
+def _valid_choice(key: str, value: str) -> bool:
+    if key in CHOICES:
+        return value in CHOICES[key]
+    return (
+        key in TEXT_CHOICES
+        and 0 < len(value) <= MAX_TEXT_CHOICE
+        and value.isprintable()
+    )
+
 
 class OwnerSettingsStore(Protocol):
     def scheduler_persistent(self) -> bool: ...
@@ -43,6 +108,8 @@ class OwnerSettingsStore(Protocol):
     def set_voice_external(self, value: bool) -> None: ...
     def revoked_bootstrap_grants(self) -> frozenset[str]: ...
     def revoke_bootstrap_grant(self, identity: str) -> None: ...
+    def choice(self, key: str) -> str | None: ...
+    def set_choice(self, key: str, value: str | None) -> None: ...
 
 
 class InMemoryOwnerSettings:
@@ -51,6 +118,7 @@ class InMemoryOwnerSettings:
     durable = False
 
     def __init__(self) -> None:
+        self._choices: dict[str, str] = {}
         self._scheduler = False
         self._voice_activation = False
         self._voice_responses = False
@@ -86,6 +154,22 @@ class InMemoryOwnerSettings:
 
     def revoke_bootstrap_grant(self, identity: str) -> None:
         self._revoked.add(identity)
+
+    def choice(self, key: str) -> str | None:
+        value = self._choices.get(key)
+        if value is None:
+            return CHOICES[key][0] if key in CHOICES else None
+        return value
+
+    def set_choice(self, key: str, value: str | None) -> None:
+        if key not in CHOICES and key not in TEXT_CHOICES:
+            raise ValueError("unknown owner choice")
+        if value is None:
+            self._choices.pop(key, None)
+            return
+        if not _valid_choice(key, value):
+            raise ValueError("invalid owner choice")
+        self._choices[key] = value
 
 
 class SQLiteOwnerSettings:
@@ -130,6 +214,30 @@ class SQLiteOwnerSettings:
     def set_voice_external(self, value: bool) -> None:
         self._set_flag(VOICE_EXTERNAL, value)
 
+    def choice(self, key: str) -> str | None:
+        if key not in CHOICES and key not in TEXT_CHOICES:
+            return None
+        rows = self._db.query("SELECT value FROM owner_settings WHERE key = ?", (key,))
+        value = str(rows[0][0]) if rows else None
+        if value is None or not _valid_choice(key, value):
+            return CHOICES[key][0] if key in CHOICES else None
+        return value
+
+    def set_choice(self, key: str, value: str | None) -> None:
+        if key not in CHOICES and key not in TEXT_CHOICES:
+            raise ValueError("unknown owner choice")
+        if value is None:
+            self._db.execute("DELETE FROM owner_settings WHERE key = ?", (key,))
+            return
+        if not _valid_choice(key, value):
+            raise ValueError("invalid owner choice")
+        self._db.execute(
+            "INSERT INTO owner_settings (key, value, updated_at) VALUES (?, ?, ?)"
+            " ON CONFLICT (key) DO UPDATE SET value = excluded.value,"
+            " updated_at = excluded.updated_at",
+            (key, value, _now()),
+        )
+
     def revoked_bootstrap_grants(self) -> frozenset[str]:
         rows = self._db.query("SELECT identity FROM revoked_bootstrap_grants")
         return frozenset(str(r[0]) for r in rows)
@@ -147,7 +255,9 @@ def _now() -> str:
 
 
 __all__ = [
+    "CHOICES",
     "SCHEDULER_PERSISTENT",
+    "TEXT_CHOICES",
     "VOICE_ACTIVATION",
     "InMemoryOwnerSettings",
     "OwnerSettingsStore",

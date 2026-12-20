@@ -44,7 +44,9 @@ KEYCHAIN_SERVICE = "app.sam.desktop.credentials"
 # production it can only come from the Keychain.
 KNOWN_SECRETS = (
     "anthropic_api_key",
+    "azure_speech_key",
     "desktop_step_up_secret",
+    "elevenlabs_api_key",
     "fish_audio_api_key",
     "gemini_api_key",
     "openrouter_api_key",

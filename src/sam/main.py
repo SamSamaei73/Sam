@@ -15,8 +15,12 @@ from sam.api.routes.health import router as health_router
 from sam.core.config import Settings, get_settings
 from sam.core.logging import configure_logging
 from sam.desktop.api import router as desktop_router
+from sam.desktop.apps_api import router as desktop_apps_router
 from sam.desktop.career_api import router as desktop_career_router
 from sam.desktop.identity_api import router as desktop_identity_router
+from sam.desktop.knowledge_api import router as desktop_knowledge_router
+from sam.desktop.language_api import router as desktop_language_router
+from sam.desktop.local_ai_api import router as desktop_local_ai_router
 from sam.desktop.models_api import router as desktop_models_router
 from sam.desktop.proactive_api import router as desktop_proactive_router
 from sam.desktop.professional_api import router as desktop_professional_router
@@ -84,6 +88,44 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         logger.info("Stopping %s", settings.app_name)
 
 
+def _owner_choice(
+    application: FastAPI, key: str = "model.reasoning_mode"
+) -> str | None:
+    """An owner model choice, read from trusted owner settings only."""
+
+    runtime = getattr(application.state, "desktop_runtime", None)
+    if runtime is None:
+        return None
+    try:
+        value = runtime.owner_settings.choice(key)
+        return value if isinstance(value, str) else None
+    except Exception:  # noqa: BLE001 - fall back to the balanced default
+        return None
+
+
+def _bind_reasoning_mode(model_router: object, application: FastAPI) -> None:
+    from sam.models.models import ProviderId
+    from sam.models.providers.claude_subscription import ClaudeSubscriptionProvider
+    from sam.models.providers.ollama import OllamaLocalProvider
+    from sam.models.router import ModelRouter
+
+    getter = getattr(model_router, "provider_object", None)
+    provider = getter(ProviderId.CLAUDE_SUBSCRIPTION) if callable(getter) else None
+    if isinstance(provider, ClaudeSubscriptionProvider):
+        provider.set_mode_source(lambda: _owner_choice(application))
+    local = getter(ProviderId.OLLAMA_LOCAL) if callable(getter) else None
+    if isinstance(local, OllamaLocalProvider):
+        local.set_sources(
+            reasoning_mode=lambda: _owner_choice(application),
+            chosen_model=lambda: _owner_choice(application, "model.local_model"),
+        )
+    if isinstance(model_router, ModelRouter):
+        # Only the owner's settings choose where the model runs.
+        model_router.set_routing_mode_source(
+            lambda: _owner_choice(application, "model.routing_mode")
+        )
+
+
 def create_app(
     settings: Settings | None = None,
     agent_core: AgentCore | None = None,
@@ -111,6 +153,7 @@ def create_app(
     model_settings = None
     if agent_core is None:
         model_router, model_settings = build_model_router(resolved_settings)
+        _bind_reasoning_mode(model_router, application)
         provider = RoutedLLMProvider(model_router)
         agent_core = AgentCore(provider)
     application.state.provider = provider
@@ -140,11 +183,15 @@ def create_app(
     )
     report.done(StartupPhase.PROVIDER_INIT)
     application.include_router(health_router)
+    application.include_router(desktop_knowledge_router)
     application.include_router(agent_router)
     application.include_router(desktop_router)
     application.include_router(desktop_identity_router)
     application.include_router(desktop_speech_router)
     application.include_router(desktop_models_router)
+    application.include_router(desktop_language_router)
+    application.include_router(desktop_local_ai_router)
+    application.include_router(desktop_apps_router)
     application.include_router(desktop_professional_router)
     application.include_router(desktop_proactive_router)
     application.include_router(desktop_career_router)

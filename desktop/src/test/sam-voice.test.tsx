@@ -93,7 +93,7 @@ describe("owner Sam Voice setup", () => {
     const toggle = await screen.findByRole("checkbox", { name: "Sam speaks responses" });
     await waitFor(() => expect(toggle).toBeChecked());
     await user.click(toggle);
-    expect(bridge.setSamVoice).toHaveBeenCalledWith(false, false, "en");
+    expect(bridge.setSamVoice).toHaveBeenCalledWith(false, false, "en", undefined);
     await waitFor(() => expect(toggle).not.toBeChecked());
     expect(bridge.careerSend).not.toHaveBeenCalled();
     expect(bridge.careerSubmit).not.toHaveBeenCalled();
@@ -107,5 +107,20 @@ describe("owner Sam Voice setup", () => {
     await waitFor(() => expect(bridge.playSamSpeech).toHaveBeenCalledOnce());
     expect(screen.queryByText("Sam is speaking…")).toBeNull();
     expect(screen.getAllByRole("alert").length).toBeGreaterThan(0);
+  });
+});
+
+describe("Sam Voice speed", () => {
+  it("lets the owner choose the speaking speed", async () => {
+    const setSamVoice = vi.fn(async (enabled: boolean, external_approved: boolean, language: string, options?: { rate?: string }) => ({
+      ...readyVoice, enabled, external_approved, language,
+      rate: (options?.rate ?? "normal") as "relaxed" | "normal" | "brisk",
+    }));
+    const bridge = mockBridge({ setSamVoice });
+    renderApp(bridge);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Settings" }));
+    await user.selectOptions(await screen.findByLabelText("Speaking speed"), "brisk");
+    await waitFor(() => expect(setSamVoice).toHaveBeenLastCalledWith(expect.any(Boolean), expect.any(Boolean), "en", { rate: "brisk" }));
   });
 });

@@ -55,3 +55,26 @@ def test_invalid_or_missing_required_voice_never_claims_ready(monkeypatch, outpu
         catalog.subprocess, "run", Mock(return_value=SimpleNamespace(stdout=output))
     )
     assert catalog.InstalledVoiceCatalog().voice("en") is None
+
+
+def test_macos_27_labelled_samantha_is_the_english_voice(monkeypatch):
+    # macOS 27 lists Samantha with a language label (twice: compact + premium).
+    monkeypatch.setattr(catalog.sys, "platform", "darwin")
+    output = (
+        b"Moira               en_IE    # Hello! My name is Moira.\n"
+        b"Samantha (English (US)) en_US    # Hello! My name is Samantha.\n"
+        b"Samantha (English (US)) en_US    # Hello! My name is Samantha.\n"
+    )
+    monkeypatch.setattr(
+        catalog.subprocess, "run", Mock(return_value=SimpleNamespace(stdout=output))
+    )
+    assert catalog.InstalledVoiceCatalog().voice("en") == "Samantha"
+
+
+def test_only_the_exact_samantha_label_is_normalised(monkeypatch):
+    monkeypatch.setattr(catalog.sys, "platform", "darwin")
+    output = b"Samantha (Enhanced) Evil en_US # x\nSamanthaX (English (US)) en_US # x\n"
+    monkeypatch.setattr(
+        catalog.subprocess, "run", Mock(return_value=SimpleNamespace(stdout=output))
+    )
+    assert catalog.InstalledVoiceCatalog().voice("en") is None

@@ -17,6 +17,8 @@ const MAX_CONDITION_PARAMS: usize = 8;
 const MAX_CONDITION_PARAM_CHARS: usize = 200;
 pub const MAX_ID_CHARS: usize = 100;
 pub const MAX_DOCUMENT_BASE64: usize = 28_000_000;
+/// Knowledge Library: 50 MB documents (matches the backend limit).
+pub const MAX_LIBRARY_BASE64: usize = 69_906_000;
 pub const MAX_AUDIO_BASE64: usize = 11_500_000;
 /// A wake candidate is a few seconds of 16 kHz mono PCM16 at most.
 pub const MAX_WAKE_BASE64: usize = 400_000;
@@ -885,5 +887,220 @@ mod tests {
         assert!(base64_payload("a b", 100).is_err());
         assert!(base64_payload("data:audio/wav;base64,AAAA", 100).is_err());
         assert!(base64_payload("AAAA", 3).is_err());
+    }
+}
+
+/// Knowledge Library document types (closed set; never a path or URL).
+pub fn library_type(value: &str) -> Result<(), BridgeError> {
+    match value {
+        "pdf" | "txt" | "markdown" | "docx" => Ok(()),
+        _ => Err(BridgeError::Invalid),
+    }
+}
+
+/// A 128-bit lowercase hex id minted by Sam (import jobs, speech streams).
+pub fn hex32(value: &str) -> Result<(), BridgeError> {
+    if value.len() == 32 && value.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+        Ok(())
+    } else {
+        Err(BridgeError::Invalid)
+    }
+}
+
+pub fn optional_hex32(value: Option<&str>) -> Result<(), BridgeError> {
+    value.map_or(Ok(()), hex32)
+}
+
+/// A document scope: at most 200 resource ids.
+pub fn resource_ids(values: Option<&[String]>) -> Result<(), BridgeError> {
+    match values {
+        None => Ok(()),
+        Some(list) if list.len() <= 200 => list.iter().try_for_each(|v| id(v)),
+        Some(_) => Err(BridgeError::Invalid),
+    }
+}
+
+/// The owner's reasoning mode: only Sam's three named modes, never a model id.
+pub fn reasoning_mode(value: &str) -> Result<(), BridgeError> {
+    match value {
+        "fast" | "balanced" | "deep" => Ok(()),
+        _ => Err(BridgeError::Invalid),
+    }
+}
+
+/// Language lock: the owner's default conversation language (closed set).
+pub fn language_default(value: &str) -> Result<(), BridgeError> {
+    if ["auto", "en", "fa"].contains(&value) {
+        Ok(())
+    } else {
+        Err(BridgeError::Invalid)
+    }
+}
+
+/// Local AI: a model from Sam's reviewed on-device catalog, and a fixed action.
+pub fn local_model(action: &str, tag: &str) -> Result<(), BridgeError> {
+    const TAGS: [&str; 5] = [
+        "qwen3.5:2b",
+        "qwen3.5:4b",
+        "qwen3.5:9b",
+        "llama3.2:3b",
+        "llama3.1:8b",
+    ];
+    if ["install", "remove", "default"].contains(&action) && TAGS.contains(&tag) {
+        Ok(())
+    } else {
+        Err(BridgeError::Invalid)
+    }
+}
+
+/// A macOS bundle identifier (reverse-DNS; letters, digits, dots, hyphens).
+pub fn bundle_id(value: &str) -> Result<(), BridgeError> {
+    let ok = (2..=155).contains(&value.len())
+        && value.chars().next().is_some_and(|c| c.is_ascii_alphanumeric())
+        && value.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-');
+    if ok { Ok(()) } else { Err(BridgeError::Invalid) }
+}
+
+/// The owner's per-app decision (closed set).
+pub fn app_access_state(value: &str) -> Result<(), BridgeError> {
+    one_of(value, &["allowed", "confirm_required", "not_allowed"])
+}
+
+/// A named place: a short label and, to add it, an absolute folder path
+/// (the backend re-checks it is an existing folder inside the home folder).
+pub fn app_place(name: &str, path: Option<&str>) -> Result<(), BridgeError> {
+    text(name, 60)?;
+    if name.contains(['/', '\\', '\n', '\r', '\t']) {
+        return Err(BridgeError::Invalid);
+    }
+    match path {
+        Some(p) if !p.starts_with('/') || p.len() > 1024 || p.contains('\0') => {
+            Err(BridgeError::Invalid)
+        }
+        _ => Ok(()),
+    }
+}
+
+/// A macOS privacy pane Sam may open for the owner (closed set).
+pub fn os_permission(value: &str) -> Result<(), BridgeError> {
+    one_of(value, &["accessibility", "screen_recording", "automation", "microphone"])
+}
+
+/// Local AI routing mode (closed set).
+pub fn routing_mode(mode: &str) -> Result<(), BridgeError> {
+    if ["auto", "cloud_best", "local_private", "offline_only"].contains(&mode) {
+        Ok(())
+    } else {
+        Err(BridgeError::Invalid)
+    }
+}
+
+/// Voice Lab: a (language, voice) pair from Sam's fixed catalog only.
+pub fn lab_voice(language: &str, voice_id: &str) -> Result<(), BridgeError> {
+    let allowed: &[&str] = match language {
+        "en" => &["macos-samantha", "tiny-ava-maya", "azure-ava", "elevenlabs"],
+        "fa" => &["tiny-ava-mana", "azure-dilara", "azure-farid", "elevenlabs"],
+        _ => return Err(BridgeError::Invalid),
+    };
+    if allowed.contains(&voice_id) {
+        Ok(())
+    } else {
+        Err(BridgeError::Invalid)
+    }
+}
+
+/// Azure Speech regions Sam may use (closed list; the host is derived).
+pub fn azure_region(region: &str) -> Result<(), BridgeError> {
+    const REGIONS: [&str; 17] = [
+        "none",
+        "eastus",
+        "eastus2",
+        "westus",
+        "westus2",
+        "westeurope",
+        "northeurope",
+        "uksouth",
+        "francecentral",
+        "germanywestcentral",
+        "swedencentral",
+        "uaenorth",
+        "centralindia",
+        "southeastasia",
+        "japaneast",
+        "australiaeast",
+        "canadacentral",
+    ];
+    if REGIONS.contains(&region) {
+        Ok(())
+    } else {
+        Err(BridgeError::Invalid)
+    }
+}
+
+#[cfg(test)]
+mod voice_lab_tests {
+    use super::*;
+
+    #[test]
+    fn lab_voices_and_regions_are_closed_sets() {
+        assert!(lab_voice("fa", "tiny-ava-mana").is_ok());
+        assert!(lab_voice("en", "macos-samantha").is_ok());
+        assert!(lab_voice("fa", "macos-samantha").is_err());
+        assert!(lab_voice("de", "tiny-ava-mana").is_err());
+        assert!(lab_voice("fa", "../x").is_err());
+        assert!(azure_region("westeurope").is_ok());
+        assert!(azure_region("evil.example.com").is_err());
+        assert!(azure_region("").is_err());
+        assert!(language_default("fa").is_ok());
+        assert!(language_default("auto").is_ok());
+        assert!(language_default("tr").is_err());
+        assert!(language_default("").is_err());
+        assert!(local_model("install", "qwen3.5:4b").is_ok());
+        assert!(local_model("install", "gpt-oss:120b-cloud").is_err());
+        assert!(local_model("run", "qwen3.5:4b").is_err());
+        assert!(local_model("install", "https://evil/x").is_err());
+        assert!(routing_mode("local_private").is_ok());
+        assert!(routing_mode("anything").is_err());
+        assert!(bundle_id("com.microsoft.VSCode").is_ok());
+        assert!(bundle_id("bad bundle; rm").is_err());
+        assert!(bundle_id("../x").is_err());
+        assert!(app_access_state("allowed").is_ok());
+        assert!(app_access_state("root").is_err());
+        assert!(app_place("Sam project", Some("/Users/x/Projects/Sam")).is_ok());
+        assert!(app_place("a/b", None).is_err());
+        assert!(app_place("Sam", Some("relative")).is_err());
+        assert!(os_permission("accessibility").is_ok());
+        assert!(os_permission("full_disk_access").is_err());
+    }
+}
+
+/// Sam Voice owner choices: closed sets, never a vendor URL, voice id or key.
+pub fn voice_choice(provider: Option<&str>, rate: Option<&str>) -> Result<(), BridgeError> {
+    let provider_ok = matches!(provider, None | Some("local") | Some("premium"));
+    let rate_ok = matches!(rate, None | Some("relaxed") | Some("normal") | Some("brisk"));
+    if provider_ok && rate_ok {
+        Ok(())
+    } else {
+        Err(BridgeError::Invalid)
+    }
+}
+
+#[cfg(test)]
+mod library_tests {
+    use super::*;
+
+    #[test]
+    fn library_inputs_are_closed_sets() {
+        assert!(library_type("docx").is_ok() && library_type("exe").is_err());
+        assert!(reasoning_mode("deep").is_ok() && reasoning_mode("claude-fable-5-2").is_err());
+        assert!(hex32(&"ab".repeat(16)).is_ok());
+        assert!(hex32(&"AB".repeat(16)).is_err() && hex32("abc").is_err());
+        let many = vec!["r".to_string(); 201];
+        assert!(resource_ids(Some(&many)).is_err());
+        assert!(resource_ids(Some(&["../etc".to_string()])).is_err());
+        assert!(resource_ids(None).is_ok());
+        assert!(voice_choice(Some("premium"), Some("brisk")).is_ok());
+        assert!(voice_choice(Some("elevenlabs"), None).is_err());
+        assert!(voice_choice(None, Some("-r 900")).is_err());
     }
 }

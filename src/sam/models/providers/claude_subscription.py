@@ -78,6 +78,7 @@ from sam.models.models import (
     UsageMetadata,
 )
 from sam.models.registry import CLAUDE_SUBSCRIPTION_MODEL
+from sam.models.streaming import current_sink
 
 MAX_STDIN_BYTES = 400_000
 MAX_STDOUT_BYTES = 1_048_576
@@ -154,8 +155,27 @@ KNOWN_STATUS_KEYS = frozenset(
         "orgId",
         "orgName",
         "subscriptionType",
+        # Added by Claude Code CLI 2.1.353 (verified 2026-12-19). Read for
+        # their TYPE only; none of them can change the verdict, which still
+        # rests on authMethod / apiProvider / loggedIn / subscriptionType.
+        "consoleProfileSignInFirst",
+        "consoleProfileSignInOffered",
+        "loginExpiresAt",
+        "planTier",
+        "storedClaudeAiLogin",
+        "storedLoginOrganizationUuid",
     }
 )
+# Expected JSON types of the newer informational fields. A field of the wrong
+# type is as suspicious as an unknown field: fail closed.
+_STATUS_FIELD_TYPES: dict[str, tuple[type, ...]] = {
+    "consoleProfileSignInFirst": (bool,),
+    "consoleProfileSignInOffered": (bool,),
+    "storedClaudeAiLogin": (bool,),
+    "loginExpiresAt": (str, int, type(None)),
+    "planTier": (str, type(None)),
+    "storedLoginOrganizationUuid": (str, type(None)),
+}
 SUBSCRIPTION_PLANS = frozenset({"pro", "max"})
 PROBE_TIMEOUT = 20.0
 PROBE_MAX_STDOUT = 262_144
@@ -251,7 +271,42 @@ def build_child_env(parent: Mapping[str, str], *, tmpdir: str) -> dict[str, str]
     return env
 
 
-def build_argv(executable: Path) -> list[str]:
+# Owner reasoning modes -> (CLI alias, effort, fallback alias, family prefix).
+# Verified against this owner's subscription on 2026-12-19 (each alias served a
+# "pong"). Fable is deliberately NOT mapped: on Max plans it may bill usage
+# credits, and Sam never enables usage billing silently.
+REASONING_MODES: dict[str, tuple[str, str, str | None]] = {
+    "fast": ("haiku", "low", None),
+    "balanced": ("opus", "medium", "sonnet"),
+    "deep": ("opus", "high", "sonnet"),
+}
+MODEL_DISPLAY = {
+    "haiku": "Claude Haiku 5.5",
+    "sonnet": "Claude Sonnet 5.5",
+    "opus": "Claude Opus 5.5",
+}
+
+
+def mode_argv(mode: str | None) -> list[str]:
+    alias, effort, fallback = REASONING_MODES.get(
+        mode or "balanced", REASONING_MODES["balanced"]
+    )
+    argv = ["--model", alias, "--effort", effort]
+    if fallback:
+        argv += ["--fallback-model", fallback]
+    return argv
+
+
+def allowed_families(mode: str | None) -> frozenset[str]:
+    alias, _, fallback = REASONING_MODES.get(
+        mode or "balanced", REASONING_MODES["balanced"]
+    )
+    return frozenset(a for a in (alias, fallback) if a)
+
+
+def build_argv(
+    executable: Path, *, mode: str | None = None, stream: bool = False
+) -> list[str]:
     return [
         str(executable),
         "-p",
@@ -274,6 +329,8 @@ def build_argv(executable: Path) -> list[str]:
         "--output-format",
         "stream-json",
         "--verbose",
+        *(["--include-partial-messages"] if stream else []),
+        *mode_argv(mode),
         "--system-prompt",
         SYSTEM_PROMPT,
     ]
@@ -394,6 +451,7 @@ def run_bounded(
     timeout: float,
     max_stdout: int = MAX_STDOUT_BYTES,
     max_stderr: int = MAX_STDERR_BYTES,
+    on_stdout: Callable[[bytes], None] | None = None,
 ) -> tuple[int, bytes, bytes]:
     """Run once: argv list, no shell, bounded stdin/stdout/stderr, finite
     timeout, and the whole process group is killed on any failure."""
@@ -456,6 +514,8 @@ def run_bounded(
                         (out, max_stdout) if key.data == "out" else (err, max_stderr)
                     )
                     sink.extend(chunk)
+                    if on_stdout is not None and key.data == "out":
+                        on_stdout(chunk)
                     if len(sink) > limit:
                         raise ProviderFailure(
                             FailureCategory.INVALID_RESPONSE, "too_large"
@@ -492,6 +552,23 @@ def _events(stdout: bytes) -> list[dict[str, Any]]:
         if len(events) > MAX_EVENTS:
             raise ProviderFailure(FailureCategory.INVALID_RESPONSE, "too_many_events")
     return events
+
+
+_MODEL_NAME = re.compile(r"claude-(haiku|sonnet|opus|fable)-[0-9][0-9a-z.\-\[\]]*")
+
+
+def served_family(events: list[dict[str, Any]]) -> str | None:
+    init = next(
+        (e for e in events if e.get("type") == "system" and e.get("subtype") == "init"),
+        None,
+    )
+    model = init.get("model") if isinstance(init, dict) else None
+    if not isinstance(model, str):
+        return None
+    match = re.fullmatch(
+        r"claude-(haiku|sonnet|opus|fable)-[0-9][0-9a-z.\-\[\]]*", model
+    )
+    return match.group(1) if match else None
 
 
 def _attest(events: list[dict[str, Any]]) -> None:
@@ -549,7 +626,78 @@ def _classify_failure(
     return ProviderFailure(FailureCategory.UNAVAILABLE, "claude_error")
 
 
-def parse_output(stdout: bytes, returncode: int) -> ProviderOutput:
+class DeltaForwarder:
+    """Incrementally parses stream-json lines and forwards assistant TEXT
+    deltas to a trusted sink, but only once the init event has passed the
+    same attestation as the final output (subscription auth, no tools, no MCP,
+    an owner-selected model family). Thinking deltas are never forwarded.
+    A sink failure never affects the model call."""
+
+    def __init__(self, sink: Callable[[str], None], families: frozenset[str]) -> None:
+        self._sink = sink
+        self._families = families
+        self._buffer = bytearray()
+        self._trusted = False
+        self._blocked = False
+        self._text_blocks: set[int] = set()
+
+    def feed(self, chunk: bytes) -> None:
+        self._buffer.extend(chunk)
+        while b"\n" in self._buffer:
+            index = self._buffer.index(b"\n")
+            line = bytes(self._buffer[:index]).strip()
+            del self._buffer[: index + 1]
+            if line.startswith(b"{"):
+                self._line(line)
+
+    def _line(self, line: bytes) -> None:
+        if self._blocked:
+            return
+        try:
+            event = json.loads(line)
+        except ValueError:
+            return
+        if not isinstance(event, dict):
+            return
+        if not self._trusted:
+            if event.get("type") == "system" and event.get("subtype") == "init":
+                try:
+                    _attest([event])
+                except ProviderFailure:
+                    self._blocked = True
+                    return
+                family = served_family([event])
+                if family is None or family not in self._families:
+                    self._blocked = True
+                    return
+                self._trusted = True
+            return
+        if event.get("type") != "stream_event":
+            return
+        inner = event.get("event")
+        if not isinstance(inner, dict):
+            return
+        index = inner.get("index")
+        if inner.get("type") == "content_block_start":
+            block = inner.get("content_block")
+            if isinstance(block, dict) and block.get("type") == "text":
+                self._text_blocks.add(index if isinstance(index, int) else -1)
+            return
+        if inner.get("type") != "content_block_delta" or index not in self._text_blocks:
+            return
+        delta = inner.get("delta")
+        if isinstance(delta, dict) and delta.get("type") == "text_delta":
+            text = delta.get("text")
+            if isinstance(text, str) and text:
+                try:
+                    self._sink(text)
+                except Exception:  # noqa: BLE001 - a consumer never breaks the call
+                    self._blocked = True
+
+
+def parse_output(
+    stdout: bytes, returncode: int, *, families: frozenset[str] | None = None
+) -> ProviderOutput:
     events = _events(stdout)
     result = next((e for e in reversed(events) if e.get("type") == "result"), None)
     result_text = result.get("result") if isinstance(result, dict) else None
@@ -558,6 +706,11 @@ def parse_output(stdout: bytes, returncode: int) -> ProviderOutput:
     if failed:
         raise _classify_failure(events, text[:2000])
     _attest(events)  # BEFORE any text is trusted
+    if families is not None:
+        family = served_family(events)
+        if family is None or family not in families:
+            # A model the owner did not choose (e.g. a usage-billed one).
+            raise ProviderFailure(FailureCategory.POLICY_BLOCKED, "model_not_selected")
     if not text.strip():
         raise ProviderFailure(FailureCategory.INVALID_RESPONSE, "no_text")
     usage = None
@@ -613,6 +766,9 @@ def classify_auth(document: object) -> AuthVerdict:
         return AuthVerdict(False, "ambiguous_auth")
     if set(document) - KNOWN_STATUS_KEYS:
         return AuthVerdict(False, "ambiguous_auth")
+    for key, types in _STATUS_FIELD_TYPES.items():
+        if key in document and not isinstance(document[key], types):
+            return AuthVerdict(False, "ambiguous_auth")
     plan = document.get("subscriptionType")
     if plan not in SUBSCRIPTION_PLANS:
         return AuthVerdict(False, "unsupported_plan")
@@ -637,6 +793,7 @@ class ClaudeSubscriptionProvider:
         executable: str | None = None,
         environ: Mapping[str, str] | None = None,
         runner: Runner = run_bounded,
+        reasoning_mode: Callable[[], str | None] | None = None,
         temp_root: str | None = None,
         deployment_mode: DeploymentMode = DeploymentMode.OWNER_LOCAL,
         managed_policy_paths: Sequence[Path] | None = None,
@@ -645,6 +802,8 @@ class ClaudeSubscriptionProvider:
         self._configured = executable
         self._environ = environ
         self._runner = runner
+        self._mode = reasoning_mode or (lambda: None)
+        self.last_served_family: str | None = None
         self._temp_root = temp_root
         self._deployment = deployment_mode
         self._policy_paths = managed_policy_paths
@@ -772,6 +931,11 @@ class ClaudeSubscriptionProvider:
         self._ready = (now + ttl, readiness)
         return readiness
 
+    def set_mode_source(self, source: Callable[[], str | None]) -> None:
+        """Trusted bootstrap only: where the owner's reasoning mode is read."""
+
+        self._mode = source
+
     # ---------------------------------------------------------- inference
 
     def complete(
@@ -793,7 +957,12 @@ class ClaudeSubscriptionProvider:
         executable = resolve_executable(self._configured)
         if executable is None:
             raise ProviderFailure(FailureCategory.UNAVAILABLE, "not_configured")
-        argv = build_argv(executable)
+        mode = self._mode()
+        if mode not in REASONING_MODES:
+            mode = "balanced"
+        sink = current_sink()
+        argv = build_argv(executable, mode=mode, stream=sink is not None)
+        families = allowed_families(mode)
         verify_isolation(argv)  # mandatory flags, or no process at all
         parent = self._environ if self._environ is not None else os.environ
         # A Sam-owned, empty, private directory: Claude Code discovers no repo
@@ -802,11 +971,16 @@ class ClaudeSubscriptionProvider:
         try:
             os.chmod(workdir, 0o700)
             env = build_child_env(parent, tmpdir=workdir)
+            extra: dict[str, Any] = {}
+            if sink is not None:
+                extra["on_stdout"] = DeltaForwarder(sink, families).feed
             code, stdout, _stderr = self._runner(
-                argv, data, cwd=workdir, env=env, timeout=timeout_seconds
+                argv, data, cwd=workdir, env=env, timeout=timeout_seconds, **extra
             )
             try:
-                return parse_output(stdout, code)
+                output = parse_output(stdout, code, families=families)
+                self.last_served_family = served_family(_events(stdout))
+                return output
             except ProviderFailure as failure:
                 if failure.category is FailureCategory.AUTH_FAILURE:
                     self._ready = None  # re-verify the login before the next use

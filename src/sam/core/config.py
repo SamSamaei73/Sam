@@ -46,6 +46,13 @@ class Settings(BaseSettings):
     # can ever be supplied by the UI, the LLM, or a request.
     fish_audio_voice_reference: str | None = None
     fish_audio_model: str = Field(default="s2.1-pro-free", min_length=1)
+    # Optional PREMIUM voice (usage-based). Only with a Keychain key AND the
+    # owner's explicit choice + external-speech consent; never automatic.
+    elevenlabs_api_key: SecretStr | None = None
+    # Optional Azure AI Speech key (Persian fa-IR neural voices; F0 free tier).
+    azure_speech_key: SecretStr | None = None
+    elevenlabs_voice_id: str | None = None
+    elevenlabs_model: str = Field(default="eleven_v4_turbo", min_length=1)
     # OPTIONAL Persian speech (Gemini TTS). Off unless GEMINI_API_KEY is set
     # locally. There is deliberately NO endpoint or model setting: both are
     # pinned in sam.tts.gemini_tts. Free-tier only; Sam never enables billing
@@ -76,6 +83,12 @@ class Settings(BaseSettings):
     # direct OpenAI/xAI setting or paid-fallback switch. ``claude_code_executable``
     # is a trusted absolute path to a binary named ``claude`` (validated).
     claude_subscription_enabled: bool = True
+    # On-device language model through a LOCAL Ollama server (127.0.0.1 only).
+    # The desktop app turns it on; tests and servers keep it off.
+    local_ai_enabled: bool = False
+    # Owner-approved Mac application control (launch/open via /usr/bin/open,
+    # PermissionEngine-checked). The desktop app turns it on.
+    app_control_enabled: bool = False
     # Trusted deployment constraint (never prompt-controlled). The Claude
     # subscription provider works ONLY in owner_local mode.
     deployment_mode: DeploymentMode = DeploymentMode.OWNER_LOCAL
@@ -100,6 +113,24 @@ class Settings(BaseSettings):
     # re-enrollment; existing secure profiles are preserved, never migrated.
     local_speaker_model: Literal["ecapa", "wespeaker"] = "ecapa"
     local_stt_model: Literal["small", "medium", "large-v3"] = "small"
+    # The wake word ("Sam") only needs a short clip recognized fast; a smaller
+    # pinned model keeps wake-to-greeting latency low. Conversation keeps
+    # ``local_stt_model``.
+    local_wake_model: Literal["base", "small"] = "base"
+    # Knowledge Library semantic search with the LOCAL embedding model ("auto":
+    # used when installed and verified; "off": keyword-only). There is no
+    # external embedding provider setting: documents are never uploaded.
+    knowledge_embeddings: Literal["auto", "off"] = "auto"
+    # On-device neural voice (tiny-ava; Persian + English). "auto": used when
+    # the owner has installed the verified model; never downloaded implicitly.
+    local_neural_voice: Literal["auto", "off"] = "auto"
+    # DEVELOPMENT VOICE TEST MODE (see sam.desktop.voice_mode). Trusted startup
+    # configuration only; the packaged app passes it only from a build compiled
+    # with SAM_DEV_VOICE_IDENTITY_BYPASS=1. Bypasses the owner SPEAKER decision
+    # for ordinary voice turns and nothing else; never production security.
+    voice_identity_mode: Literal["owner_verified", "development_bypass"] = (
+        "owner_verified"
+    )
     # Phase 17: durable local state. "auto" means SQLite in production
     # (APP_ENV=production) and in-memory otherwise (development, tests). The data
     # directory defaults to the platform application-data directory; it may be
@@ -131,6 +162,24 @@ class Settings(BaseSettings):
 
         if value is not None and not value.get_secret_value().strip():
             raise ValueError("FISH_AUDIO_API_KEY must not be blank")
+        return value
+
+    @field_validator("elevenlabs_api_key")
+    @classmethod
+    def validate_elevenlabs_api_key(cls, value: SecretStr | None) -> SecretStr | None:
+        """Reject configured keys that contain no usable credential."""
+
+        if value is not None and not value.get_secret_value().strip():
+            raise ValueError("ELEVENLABS_API_KEY must not be blank")
+        return value
+
+    @field_validator("azure_speech_key")
+    @classmethod
+    def validate_azure_speech_key(cls, value: SecretStr | None) -> SecretStr | None:
+        """Reject configured keys that contain no usable credential."""
+
+        if value is not None and not value.get_secret_value().strip():
+            raise ValueError("AZURE_SPEECH_KEY must not be blank")
         return value
 
     @field_validator("gemini_api_key")

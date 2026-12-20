@@ -33,6 +33,15 @@ class ExtractionError(KnowledgeError):
     Never silently treated as success."""
 
 
+class OcrRequiredError(ExtractionError):
+    """A scanned/image-only PDF: there is no text layer to extract. Reported
+    honestly as "needs OCR" — never stored as an empty success."""
+
+
+class CancelledError(KnowledgeError):
+    """The owner cancelled a running ingestion; nothing was kept."""
+
+
 class ChunkingError(KnowledgeError):
     """Chunking configuration was invalid, or chunking this document
     would exceed a bound (chunk count, chunk size)."""

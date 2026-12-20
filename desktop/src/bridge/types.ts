@@ -46,6 +46,7 @@ export interface ChatResponse extends OperationResult {
   reply: string | null;
   language: ResponseLanguage | null;
   direction: Direction | null;
+  citations?: Citation[];
 }
 
 export interface StatusResponse {
@@ -73,7 +74,13 @@ export interface StatusResponse {
   desktop_build?: "release" | "development";
   /** Hands-free "Sam" wake word: an owner-only switch (off until turned on). */
   voice_activation?: VoiceActivationState;
+  /** Development Voice Test Mode (trusted startup configuration only). */
+  voice_identity_mode?: VoiceIdentityMode;
+  /** The owner chose on-device only (LOCAL PRIVATE / OFFLINE ONLY). */
+  on_device?: boolean;
 }
+
+export type VoiceIdentityMode = "owner_verified" | "development_bypass";
 
 export type HealthComponent =
   | "ok"
@@ -199,6 +206,9 @@ export interface ActivityResponse {
 
 export interface VoiceResponse extends OperationResult {
   speech_id?: string | null;
+  /** Phrases of the reply are spoken as they are generated: poll this stream. */
+  speech_stream?: string | null;
+  citations?: Citation[];
   speech_reason?: string | null;
   /** Ephemeral context lookup, never owner authentication. */
   conversation_id?: string | null;
@@ -302,7 +312,7 @@ export interface ChallengeResponse extends OperationResult {
 // ---- AI providers, routing and privacy (Phase 13). Display/preferences only:
 // no key, token, prefix, header or provider response body ever appears here.
 
-export type ProviderId = "claude_subscription" | "gemini_free" | "openai_api" | "grok_api" | "openrouter";
+export type ProviderId = "claude_subscription" | "gemini_free" | "openai_api" | "grok_api" | "openrouter" | "ollama_local";
 export type ProviderState =
   | "available"
   | "rate_limited"
@@ -355,6 +365,12 @@ export interface ProvidersStatus {
   routing_mode: "auto";
   paid_fallback: "off";
   max_provider_attempts: number;
+  /** Claude subscription reasoning modes (absent when Claude isn't set up). */
+  reasoning_mode?: ReasoningMode;
+  reasoning_modes?: ReasoningModeInfo[];
+  reasoning_provider?: string | null;
+  cost_class?: "subscription" | "usage" | "local" | "none";
+  last_served_model?: string | null;
 }
 
 /** What the owner may set. There is no field for an endpoint, key, model,
@@ -988,6 +1004,7 @@ export interface VoiceWakeResponse extends OperationResult {
   wake: boolean;
   followed: boolean;
   owner_verified?: boolean;
+  identity_mode?: VoiceIdentityMode | null;
   speech_id?: string | null;
   speech_reason?: string | null;
   language?: ResponseLanguage | null;
@@ -1003,7 +1020,42 @@ export interface SamVoiceStatus {
   voice_name: string | null;
   language: ResponseLanguage;
   external: boolean;
+  /** The owner's choice; premium still needs a Keychain key + consent. */
+  voice_choice?: VoiceChoice;
+  premium_available?: boolean;
+  premium_vendor?: string | null;
+  rate?: SpeakingRate;
+  cost_class?: "local" | "usage" | "none";
+  /** Voice Lab voice in use for this language, and the owner's choice. */
+  voice_id?: string | null;
+  chosen_voice?: string | null;
 }
+
+export type LabLanguage = "en" | "fa";
+export interface VoiceLabOption {
+  voice_id: string;
+  language: LabLanguage;
+  provider: string;
+  voice: string;
+  location: "local" | "cloud";
+  cost: "local_free" | "cloud_free_tier" | "usage";
+  state: "ready" | "not_installed" | "installing" | "not_configured" | "needs_region" | "unavailable";
+  selected: boolean;
+  in_use: boolean;
+}
+export interface VoiceLabResponse {
+  options: VoiceLabOption[];
+  region: string | null;
+  regions: string[];
+  external_approved: boolean;
+  enabled: boolean;
+  install_state: "idle" | "installing" | "ready" | "failed";
+  attribution: string;
+}
+
+export type VoiceChoice = "local" | "premium";
+export type SpeakingRate = "relaxed" | "normal" | "brisk";
+export interface SamVoiceOptions { provider?: VoiceChoice; rate?: SpeakingRate }
 
 export interface SpeechTicketResponse extends OperationResult {
   speech_id: string | null;
@@ -1015,4 +1067,167 @@ export interface SpeechPlaybackResponse extends SpeakResponse {
 
 export interface VoiceActivationResponse extends OperationResult {
   voice_activation: VoiceActivationState;
+}
+
+// ---- Knowledge Library. Display data only: documents are processed LOCALLY;
+// nothing here carries a path, URL, principal, scope or embedding.
+
+export type LibraryFileType = "pdf" | "txt" | "markdown" | "docx";
+export type LibraryState =
+  | "queued" | "parsing" | "indexing" | "ready" | "failed" | "needs_ocr" | "cancelled" | "duplicate";
+
+export interface LibraryItem {
+  item_id: string;
+  resource_id: string | null;
+  job_id: string | null;
+  title: string;
+  file_type: string;
+  size_bytes: number;
+  added_at: string | null;
+  state: LibraryState;
+  progress: number | null;
+  page_count: number | null;
+  image_only_pages: number;
+  passages: number | null;
+  reason_code: string | null;
+  replaces: string | null;
+}
+
+export interface LibraryResponse extends OperationResult {
+  items: LibraryItem[];
+  search_mode: "hybrid" | "keyword";
+  embedding_model: string | null;
+  embedding_state: "ready" | "not_installed" | "installing" | "failed";
+  processing: "local";
+  scope: string[] | null;
+}
+
+export interface LibraryImportResponse extends OperationResult {
+  job_id: string | null;
+  state: string | null;
+  resource_id: string | null;
+  duplicate_of: string | null;
+}
+
+export interface LibraryPassage { page: number | null; section: string | null; text: string }
+
+export interface LibraryDetailResponse extends OperationResult {
+  item: LibraryItem | null;
+  author: string | null;
+  language: string | null;
+  source: string | null;
+  preview: LibraryPassage[];
+}
+
+export interface LibraryHit {
+  resource_id: string;
+  document: string;
+  page: number | null;
+  section: string | null;
+  snippet: string;
+  relevance: number;
+}
+
+export interface LibrarySearchResponse extends OperationResult { hits: LibraryHit[] }
+
+/** Where an answer came from. Shown in History; never read aloud. */
+export interface Citation {
+  resource_id: string;
+  document: string;
+  page: number | null;
+  section: string | null;
+  snippet: string | null;
+}
+
+export type ReasoningMode = "fast" | "balanced" | "deep";
+
+export interface ReasoningModeInfo {
+  mode: ReasoningMode;
+  model: string;
+  effort: string;
+  backup_model: string | null;
+  available: boolean;
+}
+
+export interface ModelModesStatus {
+  reasoning_mode: ReasoningMode;
+  reasoning_modes: ReasoningModeInfo[];
+  reasoning_provider: string | null;
+  cost_class: "subscription" | "usage" | "local" | "none";
+  last_served_model: string | null;
+}
+
+export interface VoiceStreamResponse extends OperationResult {
+  speech_ids: string[];
+  done: boolean;
+}
+
+/** Settings → Language: the language lock (English + Persian by default). */
+export type LanguageDefault = "auto" | "en" | "fa";
+export interface LanguageStatus {
+  allowed: string[];
+  default_language: LanguageDefault;
+  allow_temporary: boolean;
+  active_language: string | null;
+  temporary_language: string | null;
+  temporary_language_name: string | null;
+}
+
+/** Settings → AI Models → Local AI (on-device models through local Ollama). */
+export type RoutingMode = "auto" | "cloud_best" | "local_private" | "offline_only";
+export type LocalModelTag = "qwen3.5:2b" | "qwen3.5:4b" | "qwen3.5:9b" | "llama3.2:3b" | "llama3.1:8b";
+export interface LocalModelInfo {
+  tag: LocalModelTag;
+  display_name: string;
+  family: string;
+  size_gb: number;
+  ram_gb: number;
+  context_tokens: number;
+  languages: string[];
+  roles: string[];
+  state: "installed" | "not_installed" | "installing" | "error";
+  progress: number | null;
+  selected: boolean;
+  in_use: boolean;
+}
+export interface LocalAIStatus {
+  available: boolean;
+  runtime: "not_installed" | "installing" | "stopped" | "running" | "error";
+  runtime_name: string;
+  runtime_version: string;
+  install_progress: number | null;
+  mode: RoutingMode;
+  on_device: boolean;
+  active_model: string | null;
+  chosen_model: string;
+  free_disk_gb: number | null;
+  memory_gb: number | null;
+  models: LocalModelInfo[];
+}
+export interface LocalTestResult {
+  status: "ok" | "failed";
+  reply: string | null;
+  model: string | null;
+  seconds: number | null;
+  cloud_calls: number;
+  reason_code: string | null;
+}
+
+/** Settings → Access & Permissions → Applications (owner-approved app control). */
+export type AppAccessChoice = "allowed" | "confirm_required" | "not_allowed";
+export type OSPermission = "accessibility" | "screen_recording" | "automation" | "microphone";
+export interface AppEntry {
+  bundle_id: string;
+  name: string;
+  state: AppAccessChoice | "unavailable";
+}
+export interface AppsStatus {
+  available: boolean;
+  apps: AppEntry[];
+  places: Record<string, string>;
+  os_permissions: Record<string, string>;
+}
+export interface AppActionResponse extends OperationResult {
+  app_name: string | null;
+  confirmation_id: string | null;
 }

@@ -14,11 +14,25 @@ implementation merely to persist documents" rule).
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import datetime
 from threading import RLock
-from typing import Protocol
+from typing import Any, Protocol
 
 from sam.knowledge.models import DocumentChunk, KnowledgeCollection, KnowledgeResource
+
+
+class OriginalFileStore(Protocol):
+    """Sam-owned copies of imported originals (implemented by the storage
+    layer; the Knowledge package itself never touches the filesystem)."""
+
+    def put(self, resource_id: str, resource_type: str, content: bytes) -> Any: ...
+
+    def has(self, resource_id: str) -> bool: ...
+
+    def delete(self, resource_id: str) -> bool: ...
+
+    def sweep(self, known_resource_ids: Iterable[str]) -> int: ...
 
 
 class KnowledgeStore(Protocol):

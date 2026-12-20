@@ -94,7 +94,7 @@ def emit(obj):
 
 
 INIT = {{"type": "system", "subtype": "init", "apiKeySource": "oauth",
-         "tools": [], "mcp_servers": [], "model": "fake"}}
+         "tools": [], "mcp_servers": [], "model": "claude-opus-5-5"}}
 OK = {{"type": "result", "subtype": "success", "is_error": False,
        "result": "Hello from the fake claude",
        "usage": {{"input_tokens": 5, "output_tokens": 2}}}}
@@ -401,7 +401,13 @@ def test_the_run_must_prove_no_tools_no_mcp_and_subscription_auth(
 
 def test_attestation_accepts_only_the_documented_subscription_sources() -> None:
     assert cs.SUBSCRIPTION_KEY_SOURCES == {"oauth", "none"}
-    init = {"type": "system", "subtype": "init", "tools": [], "mcp_servers": []}
+    init = {
+        "type": "system",
+        "subtype": "init",
+        "tools": [],
+        "mcp_servers": [],
+        "model": "claude-opus-5-5",
+    }
     ok = (
         json.dumps({**init, "apiKeySource": "oauth"})
         + "\n"
@@ -601,7 +607,16 @@ def test_argv_builder_is_fixed_and_takes_no_caller_controlled_text() -> None:
     assert a == b and a[0] == "/x/claude"
     import inspect
 
-    assert list(inspect.signature(build_argv).parameters) == ["executable"]
+    # Only the executable plus two keyword-only, enumerated switches: the
+    # owner's reasoning mode (an allowlisted key) and streaming on/off.
+    assert list(inspect.signature(build_argv).parameters) == [
+        "executable",
+        "mode",
+        "stream",
+    ]
+    hostile = build_argv(Path("/x/claude"), mode="--dangerously-skip-permissions")
+    assert hostile == a  # an unknown mode is the default mode, never text
+    assert "--dangerously-skip-permissions" not in hostile
 
 
 def _code_only(path: Path) -> str:
@@ -679,7 +694,7 @@ def test_only_the_claude_adapter_starts_processes_or_reads_the_environment() -> 
         code = _code_only(path)
         if path.name != "claude_subscription.py":
             assert "subprocess" not in code and "os.environ" not in code, path.name
-        if path.name not in {"gemini.py", "openrouter.py", "factory.py"}:
+        if path.name not in {"gemini.py", "openrouter.py", "ollama.py", "factory.py"}:
             assert "httpx" not in code, path.name
         # No Anthropic/OpenAI/xAI SDK is imported anywhere in the model layer.
         assert not re.search(r"^\s*(import|from)\s+(anthropic|openai|xai)", code, re.M)
@@ -799,7 +814,9 @@ def test_a_weakened_argv_starts_no_process_at_all(
 ) -> None:
     real = cs.build_argv
     monkeypatch.setattr(
-        cs, "build_argv", lambda exe: _without(real(exe), "--restricted", value=False)
+        cs,
+        "build_argv",
+        lambda exe, **kw: _without(real(exe, **kw), "--restricted", value=False),
     )
     with pytest.raises(ProviderFailure) as caught:
         fake.run()
@@ -807,7 +824,7 @@ def test_a_weakened_argv_starts_no_process_at_all(
     monkeypatch.setattr(
         cs,
         "build_argv",
-        lambda exe: _without(real(exe), "--permission-prompts", value=True),
+        lambda exe, **kw: _without(real(exe, **kw), "--permission-prompts", value=True),
     )
     with pytest.raises(ProviderFailure):
         fake.run()
@@ -889,6 +906,57 @@ SUBSCRIPTION_DOC: dict[str, Any] = {
     "orgName": "org",
     "subscriptionType": "max",
 }
+
+
+# The shape Claude Code CLI 2.1.353 returns for a Max subscription login
+# (synthetic values; real identity fields are never stored).
+CLI_2_1_353_DOC: dict[str, Any] = {
+    **SUBSCRIPTION_DOC,
+    "analyticsDisabled": False,
+    "projectsDirectory": "/x/projects",
+    "configDirectory": "/x/config",
+    "consoleProfileSignInFirst": True,
+    "consoleProfileSignInOffered": True,
+    "loginExpiresAt": "2027-01-01T00:00:00Z",
+    "planTier": "max_20x",
+    "storedClaudeAiLogin": True,
+    "storedLoginOrganizationUuid": "00000000-0000-0000-0000-000000000000",
+}
+
+
+def test_cli_2_1_353_subscription_status_is_accepted() -> None:
+    verdict = cs.classify_auth(CLI_2_1_353_DOC)
+    assert verdict.ok and verdict.code == "subscription_login" and verdict.plan == "max"
+
+
+@pytest.mark.parametrize(
+    ("field", "bad"),
+    [
+        ("consoleProfileSignInFirst", "yes"),
+        ("storedClaudeAiLogin", 1),
+        ("planTier", {"tier": "max"}),
+        ("storedLoginOrganizationUuid", ["x"]),
+        ("loginExpiresAt", {"at": 1}),
+    ],
+)
+def test_newer_status_fields_of_the_wrong_type_fail_closed(
+    field: str, bad: Any
+) -> None:
+    verdict = cs.classify_auth({**CLI_2_1_353_DOC, field: bad})
+    assert not verdict.ok and verdict.code == "ambiguous_auth"
+
+
+def test_newer_fields_never_override_the_auth_method_or_plan() -> None:
+    assert cs.classify_auth({**CLI_2_1_353_DOC, "authMethod": "api_key"}).code == (
+        "api_key_auth"
+    )
+    assert (
+        cs.classify_auth(
+            {**CLI_2_1_353_DOC, "subscriptionType": "free", "planTier": "max_20x"}
+        ).code
+        == "unsupported_plan"
+    )
+    assert cs.classify_auth({**CLI_2_1_353_DOC, "newThing": 1}).code == "ambiguous_auth"
 
 
 def test_exact_subscription_login_is_accepted() -> None:

@@ -90,8 +90,10 @@ class ModelRouter:
         privacy: PrivacyPolicy | None = None,
         health: HealthTracker | None = None,
         priorities: RoutingPriorities | None = None,
+        routing_mode: Callable[[], str | None] | None = None,
     ) -> None:
         self._registry = registry
+        self._routing_mode = routing_mode or (lambda: None)
         self._providers = dict(providers)
         self._preferences = preferences
         self._content = content_policy
@@ -111,6 +113,27 @@ class ModelRouter:
             (m.content for m in request.messages), request.privacy_class
         )
         return max(detected, request.privacy_class)
+
+    def set_routing_mode_source(self, source: Callable[[], str | None]) -> None:
+        """Bind the owner's routing mode (trusted owner settings only)."""
+
+        self._routing_mode = source
+
+    def routing_mode(self) -> str:
+        """``auto`` | ``cloud_best`` | ``local_private`` | ``offline_only``.
+
+        Only the owner's settings choose it. A refusal, a prompt or model
+        output can never change it, and a refusal is never rerouted."""
+
+        try:
+            mode = self._routing_mode()
+        except Exception:
+            mode = None
+        return (
+            mode
+            if mode in ("auto", "cloud_best", "local_private", "offline_only")
+            else "auto"
+        )
 
     def plan(self, request: ModelRequest) -> RouteDecision:
         privacy = self.classify(request)
@@ -180,6 +203,12 @@ class ModelRouter:
         descriptor = self._registry.get(provider_id)
         if not descriptor.enabled:
             return ReasonCode.PROVIDER_DISABLED
+        mode = self.routing_mode()
+        if mode in ("local_private", "offline_only") and descriptor.external_processing:
+            # The owner chose on-device only: no content leaves this Mac.
+            return ReasonCode.ROUTING_MODE
+        if mode == "cloud_best" and not descriptor.external_processing:
+            return ReasonCode.ROUTING_MODE
         if not self._cost.allows(descriptor.billing_mode, provider_id):
             return ReasonCode.COST_BLOCKED
         if (
@@ -415,6 +444,11 @@ class ModelRouter:
             return Availability.UNATTESTED
         state = self._health.state(provider_id)
         return state if state is not Availability.AVAILABLE else adapter.availability()
+
+    def provider_object(self, provider_id: ProviderId) -> object | None:
+        """The configured adapter, for read-only status display only."""
+
+        return self._providers.get(provider_id)
 
     def provider_detail(self, provider_id: ProviderId) -> str | None:
         """A safe lowercase reason code for a provider that is not available

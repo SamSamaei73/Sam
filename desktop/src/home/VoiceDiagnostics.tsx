@@ -28,6 +28,7 @@ export function VoiceDiagnostics() {
     <summary>Voice diagnostics</summary>
     {expanded ? <CaptureReadings /> : null}
     <p>Wake model: {handsFree.lastWake === "wake_recognizer_unavailable" ? "ERROR" : status?.voice_activation === "unavailable" ? "MISSING" : "READY"}</p>
+    <p>Identity mode: {status?.voice_identity_mode === "development_bypass" ? "DEVELOPMENT_BYPASS" : "OWNER_VERIFIED"}</p>
     <p>Owner profile: {identity?.enrolled === true && identity.profile_compatible !== false ? "ENROLLED" : identity?.enrolled === false ? "NOT_ENROLLED" : "ERROR"}</p>
     <p>TTS: {speechIssue ? "ERROR" : samVoice?.state === "SAM_VOICE_READY" ? "READY" : "UNAVAILABLE"}</p>
     <p>Voice session: {session}</p>

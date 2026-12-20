@@ -30,6 +30,11 @@ const en = {
   "about.build": "Build",
   "about.builtAt": "Built",
   "about.shell": "App",
+  "devVoice.badge": "Voice test mode",
+  "devVoice.notice": "Development voice identity bypass enabled",
+  "devVoice.detail":
+    "Sam does not check who is speaking. Ordinary conversation works without owner voice enrollment; permissions, confirmations, Guest Mode and every consequential action are unchanged. Development builds only.",
+  "devVoice.enrollment": "Owner voice not enrolled (optional in voice test mode)",
   "about.release": "Release (starts its own backend)",
   "about.development": "Development build (needs a separately started backend)",
   "about.modified": "includes uncommitted changes",
@@ -316,6 +321,11 @@ const fa: Record<StringKey, string> = {
   "about.build": "بیلد",
   "about.builtAt": "زمان ساخت",
   "about.shell": "برنامه",
+  "devVoice.badge": "حالت آزمایشی صدا",
+  "devVoice.notice": "Development voice identity bypass enabled",
+  "devVoice.detail":
+    "سام بررسی نمی‌کند چه کسی صحبت می‌کند. گفت‌وگوی معمولی بدون ثبت صدای مالک کار می‌کند؛ مجوزها، تأییدها، حالت مهمان و همه کارهای مهم بدون تغییر هستند. فقط برای نسخه‌های توسعه.",
+  "devVoice.enrollment": "صدای مالک ثبت نشده است (در حالت آزمایشی اختیاری است)",
   "about.release": "نسخه نهایی (بک‌اند خودش را اجرا می‌کند)",
   "about.development": "نسخه توسعه (به بک‌اندی نیاز دارد که جداگانه اجرا شده باشد)",
   "about.modified": "شامل تغییرات ثبت‌نشده",

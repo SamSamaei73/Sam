@@ -464,7 +464,23 @@ def default_parsers() -> tuple[DocumentParser, ...]:
     """The parser set wired in by default — order does not matter since
     each ``ResourceType`` is supported by exactly one of these."""
 
-    return (TextParser(), MarkdownParser(), JSONParser(), CSVParser(), PDFParser())
+    from sam.knowledge.rich_parsers import DocxParser, PdfiumParser
+
+    pdf: DocumentParser
+    try:
+        import pypdfium2  # type: ignore[import-untyped]  # noqa: F401
+
+        pdf = PdfiumParser()
+    except ImportError:  # pragma: no cover - the bounded stdlib extractor
+        pdf = PDFParser()
+    return (
+        TextParser(),
+        MarkdownParser(),
+        JSONParser(),
+        CSVParser(),
+        pdf,
+        DocxParser(),
+    )
 
 
 def select_parser(

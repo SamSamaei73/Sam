@@ -96,13 +96,17 @@ async fn sam_speech_settings(
     enabled: bool,
     external_approved: bool,
     language: String,
+    provider: Option<String>,
+    rate: Option<String>,
 ) -> CommandResult {
     invalid(validate::speech_language(Some(&language)))?;
+    invalid(validate::voice_choice(provider.as_deref(), rate.as_deref()))?;
     run_async(
         &state,
         Route::SpeechSettings,
         Some(json!({
             "enabled": enabled, "external_approved": external_approved, "language": language,
+            "provider": provider, "rate": rate,
         })),
     )
     .await
@@ -137,7 +141,10 @@ async fn sam_speech_play(
         if result["status"] == "ok" && result["kind"] == "local" {
             let text = result["text"].as_str().ok_or("speech_failed")?;
             let language = result["language"].as_str().ok_or("speech_failed")?;
-            return match speech.speak(&speech_id, text, language) {
+            let rate = result["rate"]
+                .as_u64()
+                .map_or(local_speech::DEFAULT_RATE, |r| r.min(1000) as u32);
+            return match speech.speak_at(&speech_id, text, language, rate) {
                 Ok(()) => Ok(json!({ "status": "ok", "kind": "local" })),
                 Err(reason) => Ok(json!({ "status": "failed", "reason_code": reason })),
             };
@@ -245,6 +252,313 @@ async fn sam_knowledge_remove(
 }
 
 #[tauri::command]
+async fn sam_library_list(state: State<'_, AppState>) -> CommandResult {
+    run_async(&state, Route::LibraryList, None).await
+}
+
+#[tauri::command]
+async fn sam_library_import(
+    state: State<'_, AppState>,
+    name: String,
+    resource_type: String,
+    content_base64: String,
+    replaces: Option<String>,
+    confirmation_id: Option<String>,
+) -> CommandResult {
+    invalid(validate::text(&name, validate::MAX_NAME_CHARS))?;
+    invalid(validate::library_type(&resource_type))?;
+    invalid(validate::base64_payload(
+        &content_base64,
+        validate::MAX_LIBRARY_BASE64,
+    ))?;
+    invalid(validate::optional_id(replaces.as_deref()))?;
+    invalid(validate::optional_id(confirmation_id.as_deref()))?;
+    run_async(
+        &state,
+        Route::LibraryImport,
+        Some(json!({
+            "name": name,
+            "resource_type": resource_type,
+            "content_base64": content_base64,
+            "replaces": replaces,
+            "confirmation_id": confirmation_id,
+        })),
+    )
+    .await
+}
+
+#[tauri::command]
+async fn sam_library_cancel(state: State<'_, AppState>, job_id: String) -> CommandResult {
+    invalid(validate::hex32(&job_id))?;
+    run_async(&state, Route::LibraryCancel, Some(json!({ "job_id": job_id }))).await
+}
+
+#[tauri::command]
+async fn sam_library_dismiss(state: State<'_, AppState>, job_id: String) -> CommandResult {
+    invalid(validate::hex32(&job_id))?;
+    run_async(&state, Route::LibraryDismiss, Some(json!({ "job_id": job_id }))).await
+}
+
+#[tauri::command]
+async fn sam_library_detail(state: State<'_, AppState>, resource_id: String) -> CommandResult {
+    invalid(validate::id(&resource_id))?;
+    run_async(
+        &state,
+        Route::LibraryDetail,
+        Some(json!({ "resource_id": resource_id })),
+    )
+    .await
+}
+
+#[tauri::command]
+async fn sam_library_search(
+    state: State<'_, AppState>,
+    query: String,
+    resource_ids: Option<Vec<String>>,
+) -> CommandResult {
+    invalid(validate::text(&query, validate::MAX_QUERY_CHARS))?;
+    invalid(validate::resource_ids(resource_ids.as_deref()))?;
+    run_async(
+        &state,
+        Route::LibrarySearch,
+        Some(json!({ "query": query, "resource_ids": resource_ids })),
+    )
+    .await
+}
+
+#[tauri::command]
+async fn sam_library_reindex(state: State<'_, AppState>, resource_id: String) -> CommandResult {
+    invalid(validate::id(&resource_id))?;
+    run_async(
+        &state,
+        Route::LibraryReindex,
+        Some(json!({ "resource_id": resource_id })),
+    )
+    .await
+}
+
+#[tauri::command]
+async fn sam_library_scope(
+    state: State<'_, AppState>,
+    resource_ids: Option<Vec<String>>,
+) -> CommandResult {
+    invalid(validate::resource_ids(resource_ids.as_deref()))?;
+    run_async(
+        &state,
+        Route::LibraryScope,
+        Some(json!({ "resource_ids": resource_ids })),
+    )
+    .await
+}
+
+#[tauri::command]
+async fn sam_library_install_model(state: State<'_, AppState>) -> CommandResult {
+    run_async(&state, Route::LibraryInstallModel, Some(json!({}))).await
+}
+
+#[tauri::command]
+async fn sam_models_mode(
+    state: State<'_, AppState>,
+    mode: String,
+) -> CommandResult {
+    invalid(validate::reasoning_mode(&mode))?;
+    run_async(&state, Route::ModelsMode, Some(json!({ "mode": mode }))).await
+}
+
+/// Voice Lab: the fixed voice catalog with honest cost/state labels.
+#[tauri::command]
+async fn sam_voice_lab(state: State<'_, AppState>) -> CommandResult {
+    run_async(&state, Route::VoiceLab, Some(json!({}))).await
+}
+
+/// Owner voice choice for one language, from the closed catalog only.
+#[tauri::command]
+async fn sam_voice_lab_choose(
+    state: State<'_, AppState>,
+    language: String,
+    voice_id: String,
+) -> CommandResult {
+    invalid(validate::lab_voice(&language, &voice_id))?;
+    run_async(
+        &state,
+        Route::VoiceLabChoose,
+        Some(json!({ "language": language, "voice_id": voice_id })),
+    )
+    .await
+}
+
+/// The Azure Speech region: a closed list (never a host or URL).
+#[tauri::command]
+async fn sam_voice_lab_region(state: State<'_, AppState>, region: String) -> CommandResult {
+    invalid(validate::azure_region(&region))?;
+    run_async(&state, Route::VoiceLabRegion, Some(json!({ "region": region }))).await
+}
+
+/// Owner-started install of the pinned, hash-verified on-device voice.
+#[tauri::command]
+async fn sam_voice_lab_install(state: State<'_, AppState>) -> CommandResult {
+    run_async(&state, Route::VoiceLabInstall, Some(json!({}))).await
+}
+
+/// Language lock status: English + Persian, plus any temporary language the
+/// owner explicitly asked for in the current conversation.
+#[tauri::command]
+async fn sam_language_settings(state: State<'_, AppState>) -> CommandResult {
+    run_async(&state, Route::LanguageSettings, Some(json!({}))).await
+}
+
+/// The owner's language choices: a closed default and one on/off switch.
+#[tauri::command]
+async fn sam_language_set(
+    state: State<'_, AppState>,
+    default_language: String,
+    allow_temporary: bool,
+) -> CommandResult {
+    invalid(validate::language_default(&default_language))?;
+    run_async(
+        &state,
+        Route::LanguageSet,
+        Some(json!({ "default_language": default_language, "allow_temporary": allow_temporary })),
+    )
+    .await
+}
+
+/// Settings → AI Models → Local AI status (runtime, catalog models, mode).
+#[tauri::command]
+async fn sam_local_ai(state: State<'_, AppState>) -> CommandResult {
+    run_async(&state, Route::LocalAi, Some(json!({}))).await
+}
+
+/// Owner-started: install the pinned on-device runtime, or start it.
+#[tauri::command]
+async fn sam_local_ai_install(state: State<'_, AppState>) -> CommandResult {
+    run_async(&state, Route::LocalAiInstall, Some(json!({}))).await
+}
+
+/// Install / remove / set default for ONE catalog model (never a URL or file).
+#[tauri::command]
+async fn sam_local_ai_model(
+    state: State<'_, AppState>,
+    action: String,
+    tag: String,
+) -> CommandResult {
+    invalid(validate::local_model(&action, &tag))?;
+    run_async(&state, Route::LocalAiModel, Some(json!({ "action": action, "tag": tag }))).await
+}
+
+/// Where Sam's language model runs: a closed owner choice.
+#[tauri::command]
+async fn sam_local_ai_mode(state: State<'_, AppState>, mode: String) -> CommandResult {
+    invalid(validate::routing_mode(&mode))?;
+    run_async(&state, Route::LocalAiMode, Some(json!({ "mode": mode }))).await
+}
+
+/// A fixed prompt to the on-device model only; no text crosses this command.
+#[tauri::command]
+async fn sam_local_ai_test(state: State<'_, AppState>) -> CommandResult {
+    run_async(&state, Route::LocalAiTest, Some(json!({}))).await
+}
+
+/// Settings → Access & Permissions → Applications: discovered apps, the
+/// owner's decisions, named places and macOS privacy status.
+#[tauri::command]
+async fn sam_apps(state: State<'_, AppState>) -> CommandResult {
+    run_async(&state, Route::Apps, Some(json!({}))).await
+}
+
+/// The owner allows / requires confirmation / denies one app.
+#[tauri::command]
+async fn sam_apps_access(
+    state: State<'_, AppState>,
+    bundle_id: String,
+    access: String,
+) -> CommandResult {
+    invalid(validate::bundle_id(&bundle_id))?;
+    invalid(validate::app_access_state(&access))?;
+    run_async(
+        &state,
+        Route::AppsAccess,
+        Some(json!({ "bundle_id": bundle_id, "state": access })),
+    )
+    .await
+}
+
+/// Open / test one app through the PermissionEngine (no target, no args),
+/// or retry one pending app action by its confirmation id after the owner
+/// answered the confirmation dialog (the PermissionEngine decides again).
+#[tauri::command]
+async fn sam_apps_launch(
+    state: State<'_, AppState>,
+    bundle_id: Option<String>,
+    confirmation_id: Option<String>,
+) -> CommandResult {
+    if bundle_id.is_none() && confirmation_id.is_none() {
+        return invalid(Err(BridgeError::Invalid));
+    }
+    if let Some(bundle) = bundle_id.as_deref() {
+        invalid(validate::bundle_id(bundle))?;
+    }
+    invalid(validate::optional_id(confirmation_id.as_deref()))?;
+    run_async(
+        &state,
+        Route::AppsLaunch,
+        Some(json!({ "bundle_id": bundle_id, "confirmation_id": confirmation_id })),
+    )
+    .await
+}
+
+/// Add (with a folder path) or remove (without) a named place.
+#[tauri::command]
+async fn sam_apps_place(
+    state: State<'_, AppState>,
+    name: String,
+    path: Option<String>,
+) -> CommandResult {
+    invalid(validate::app_place(&name, path.as_deref()))?;
+    run_async(&state, Route::AppsPlace, Some(json!({ "name": name, "path": path }))).await
+}
+
+/// Open the matching System Settings privacy pane (Sam never changes it).
+#[tauri::command]
+async fn sam_apps_os_settings(state: State<'_, AppState>, permission: String) -> CommandResult {
+    invalid(validate::os_permission(&permission))?;
+    run_async(&state, Route::AppsOsSettings, Some(json!({ "permission": permission }))).await
+}
+
+/// A FIXED preview phrase in one exact voice; no text crosses this command.
+#[tauri::command]
+async fn sam_voice_lab_preview(
+    state: State<'_, AppState>,
+    language: String,
+    voice_id: String,
+) -> CommandResult {
+    invalid(validate::lab_voice(&language, &voice_id))?;
+    run_async(
+        &state,
+        Route::VoiceLabPreview,
+        Some(json!({ "language": language, "voice_id": voice_id })),
+    )
+    .await
+}
+
+#[tauri::command]
+async fn sam_voice_stream(
+    state: State<'_, AppState>,
+    stream_id: String,
+    after: Option<u32>,
+) -> CommandResult {
+    invalid(validate::hex32(&stream_id))?;
+    let after = after.unwrap_or(0);
+    invalid(if after > 1000 { Err(BridgeError::Invalid) } else { Ok(()) })?;
+    run_async(
+        &state,
+        Route::VoiceStream,
+        Some(json!({ "stream_id": stream_id, "after": after })),
+    )
+    .await
+}
+
+#[tauri::command]
 async fn sam_memory_search(state: State<'_, AppState>, text: Option<String>) -> CommandResult {
     if let Some(value) = text.as_deref() {
         invalid(validate::text_allow_empty(value, validate::MAX_QUERY_CHARS))?;
@@ -307,11 +621,13 @@ async fn sam_voice_utterance(
     language: Option<String>,
     hands_free: Option<bool>,
     conversation_id: Option<String>,
+    stream_id: Option<String>,
 ) -> CommandResult {
     invalid(validate::base64_payload(
         &audio_base64,
         validate::MAX_AUDIO_BASE64,
     ))?;
+    invalid(validate::optional_hex32(stream_id.as_deref()))?;
     invalid(validate::optional_id(confirmation_id.as_deref()))?;
     invalid(validate::optional_id(conversation_id.as_deref()))?;
     let language = language.unwrap_or_else(|| "auto".to_string());
@@ -325,6 +641,7 @@ async fn sam_voice_utterance(
             "language": language,
             "hands_free": hands_free.unwrap_or(false),
             "conversation_id": conversation_id,
+            "stream_id": stream_id,
         })),
     )
     .await
@@ -1364,6 +1681,34 @@ pub fn run_app() {
             sam_voice_models_install,
             sam_owner_setup,
             sam_restart_backend,
+            sam_library_list,
+            sam_library_import,
+            sam_library_cancel,
+            sam_library_dismiss,
+            sam_library_detail,
+            sam_library_search,
+            sam_library_reindex,
+            sam_library_scope,
+            sam_library_install_model,
+            sam_models_mode,
+            sam_voice_stream,
+            sam_voice_lab,
+            sam_voice_lab_choose,
+            sam_voice_lab_region,
+            sam_voice_lab_install,
+            sam_voice_lab_preview,
+            sam_language_settings,
+            sam_language_set,
+            sam_local_ai,
+            sam_local_ai_install,
+            sam_local_ai_model,
+            sam_local_ai_mode,
+            sam_local_ai_test,
+            sam_apps,
+            sam_apps_access,
+            sam_apps_launch,
+            sam_apps_place,
+            sam_apps_os_settings,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Sam desktop")

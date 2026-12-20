@@ -16,6 +16,8 @@ from sam.agent.provider import LLMProvider
 from sam.language.policy import INSTRUCTIONS
 
 logger = logging.getLogger(__name__)
+MAX_CONTEXT_PARTS = 3
+MAX_CONTEXT_CHARS = 16_000
 
 
 class AgentCore:
@@ -34,12 +36,16 @@ class AgentCore:
         *,
         response_language: str | None = None,
         history: Sequence[Message] = (),
+        context: Sequence[str] = (),
     ) -> AgentResponse:
         """Execute at most the configured number of provider turns.
 
         ``response_language`` is supplied by trusted code (the language
         policy), not by the request: it only selects a fixed, reviewed
         instruction about which language to answer in and is never authority.
+        ``context`` is supplied ONLY by trusted Sam code (the speaking-style
+        policy and Knowledge grounding, whose passages are already framed as
+        untrusted reference data); it is never taken from a request.
         ``history`` is supplied by the trusted, ephemeral conversation store,
         never by the public request. It contains completed user/assistant pairs
         only; it cannot inject a system instruction or a tool result.
@@ -62,12 +68,24 @@ class AgentCore:
             )
         ):
             raise InvalidRequestError("invalid conversation history")
+        if len(context) > MAX_CONTEXT_PARTS or any(
+            not isinstance(part, str)
+            or not part.strip()
+            or len(part) > MAX_CONTEXT_CHARS
+            for part in context
+        ):
+            raise InvalidRequestError("invalid trusted context")
 
         logger.info("Agent execution started id=%s", execution_id)
         messages: Sequence[Message] = [
             *(Message(role=item.role, content=item.content) for item in history),
             Message(role=MessageRole.USER, content=message),
         ]
+        if context:
+            messages = [
+                *(Message(role=MessageRole.SYSTEM, content=part) for part in context),
+                *messages,
+            ]
         if response_language is not None:
             messages = [
                 Message(

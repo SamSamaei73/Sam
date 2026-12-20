@@ -13,6 +13,7 @@ from __future__ import annotations
 import base64
 import binascii
 import contextlib
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Any, Literal
 from uuid import uuid4
@@ -22,7 +23,8 @@ from pydantic import ValidationError
 
 from sam.agent.errors import AgentError
 from sam.agent.models import AgentRequest
-from sam.desktop.conversation import ContextualVoiceAgent
+from sam.desktop.conversation import ContextualVoiceAgent, accepts_context
+from sam.desktop.knowledge_api import ground_for
 from sam.desktop.models import (
     MAX_ACTIVITY_ITEMS,
     MAX_SNIPPET_CHARS,
@@ -31,6 +33,7 @@ from sam.desktop.models import (
     Challenge,
     ChatRequest,
     ChatResponse,
+    CitationInfo,
     ConfirmationDecisionRequest,
     DecisionResponse,
     GrantInfo,
@@ -64,6 +67,8 @@ from sam.desktop.models import (
     VoiceActivationResponse,
     VoiceConversationEndRequest,
     VoiceResponse,
+    VoiceStreamRequest,
+    VoiceStreamResponse,
     VoiceUtteranceRequest,
     VoiceWakeRequest,
     VoiceWakeResponse,
@@ -78,6 +83,8 @@ from sam.desktop.security import (
     owner_bridge_runtime,
     status_bridge_runtime,
 )
+from sam.desktop.voice_mode import identity_bypass_applies
+from sam.knowledge.grounding import Citation, strip_citation_tags, used_citations
 from sam.knowledge.models import (
     GetResourceRequest as _Unused,  # noqa: F401  (kept out of the public surface)
 )
@@ -94,7 +101,8 @@ from sam.knowledge.models import (
 )
 from sam.language.catalog import SUPPORTED_LANGUAGE_CODES, LanguageCode
 from sam.language.hint import language_hint_scope
-from sam.language.policy import LanguagePreference
+from sam.language.lock import correction_note, language_slip_reply, reply_violation
+from sam.language.policy import LanguageDecision, LanguagePreference
 from sam.memory.models import Memory
 from sam.memory.models import RetrievalQuery as MemoryQuery
 from sam.models.adapter import privacy_scope
@@ -114,6 +122,7 @@ from sam.voice.models import (
     VoiceProcessingRequest,
     VoiceProcessingStatus,
 )
+from sam.voice.speaking_style import VOICE_STYLE, spoken_text
 from sam.voice.wake import (
     MAX_WAKE_SECONDS,
     MIN_WAKE_SECONDS,
@@ -332,6 +341,19 @@ def _memory_item(memory: Memory) -> MemoryItem:
     )
 
 
+def _citations(items: Sequence[Citation]) -> list[CitationInfo]:
+    return [
+        CitationInfo(
+            resource_id=c.resource_id,
+            document=c.document,
+            page=c.page,
+            section=c.section,
+            snippet=c.snippet,
+        )
+        for c in items
+    ]
+
+
 def _decode(data: str) -> bytes | None:
     try:
         return base64.b64decode(data, validate=True)
@@ -391,6 +413,8 @@ def status(runtime: DesktopRuntime = _status_runtime) -> StatusResponse:
         ],
         computer_control="foundation_ready",
         coding_agent="foundation_ready",
+        on_device=runtime.owner_settings.choice("model.routing_mode")
+        in ("local_private", "offline_only"),
         voice_identity="configured"
         if runtime.identity is not None
         else "not_configured",
@@ -402,6 +426,7 @@ def status(runtime: DesktopRuntime = _status_runtime) -> StatusResponse:
         principal_label=runtime.principal.id,
         health=_health(runtime),
         voice_activation=_voice_activation(runtime),
+        voice_identity_mode=runtime.voice_identity_mode,
     )
 
 
@@ -469,12 +494,24 @@ def chat(
         )
     execution_id = uuid4().hex
     language = runtime.language.resolve(payload.language, payload.message)
+    # Knowledge grounding (PermissionEngine READ KNOWLEDGE inside retrieve):
+    # only a few relevant passages, framed as untrusted reference data.
+    grounding = ground_for(runtime, payload.message)
+    extra: dict[str, Any] = (
+        {"context": [grounding.context]}
+        if grounding.context and accepts_context(runtime.agent)
+        else {}
+    )
+    privacy = _PRIVACY[payload.privacy]
+    if grounding.context:
+        privacy = max(privacy, PrivacyClass.PERSONAL)
     try:
-        with privacy_scope(_PRIVACY[payload.privacy]):
+        with privacy_scope(privacy):
             response = runtime.agent.execute(
                 AgentRequest(message=payload.message),
                 execution_id,
                 response_language=language.response_language,
+                **extra,
             )
     except AgentError as error:
         runtime.activity.add("chat", "Sam request", "failed")
@@ -492,10 +529,58 @@ def chat(
             message=_DEFAULT_MESSAGE,
             reference_id=execution_id,
         )
+    if reply_violation(response.message, language_allowed(runtime, language)):
+        # Language lock: a reply written in a language that is not active is
+        # regenerated ONCE in the active language (a language slip, not a
+        # refusal; same provider, same route). Never shown as-is.
+        runtime.activity.add("chat", "Language lock", "regenerated")
+        try:
+            with privacy_scope(privacy):
+                response = runtime.agent.execute(
+                    AgentRequest(
+                        message=payload.message
+                        + correction_note(language.response_language)
+                    ),
+                    execution_id,
+                    response_language=language.response_language,
+                    **extra,
+                )
+        except Exception:
+            response = None  # type: ignore[assignment]
+        if response is None or reply_violation(
+            response.message, language_allowed(runtime, language)
+        ):
+            return ChatResponse(
+                status="failed",
+                reason_code="language_not_allowed",
+                message=language_slip_reply(language.response_language),
+                reference_id=execution_id,
+            )
+    runtime.language.commit(language)
     runtime.activity.add("chat", "Sam request", "completed")
+    app_commands = getattr(runtime, "app_commands", None)
+    pending = app_commands.take_confirmation(execution_id) if app_commands else None
+    if pending is not None:
+        # An owner-approved app that requires confirmation: the UI shows the
+        # standard confirmation dialog; approval retries via /apps/open.
+        return ChatResponse(
+            status="ok",
+            reply=response.message,
+            reference_id=execution_id,
+            language=language.response_language,
+            direction=language.direction,
+            challenge=_challenge(runtime, pending),
+        )
+    cited = used_citations(response.message, grounding.citations)
+    apps = getattr(runtime, "app_commands", None)
+    if apps is not None and apps.handled(execution_id):
+        cited = ()
+    if cited:
+        runtime.activity.add("knowledge", "Answer grounded in Knowledge", "cited")
     return ChatResponse(
         status="ok",
-        reply=response.message,
+        reply=strip_citation_tags(response.message) or response.message,
+        citations=_citations(cited),
         reference_id=execution_id,
         language=language.response_language,
         direction=language.direction,
@@ -915,12 +1000,23 @@ def decide(
 # ----------------------------------------------------------------- voice
 
 
+def language_allowed(
+    runtime: DesktopRuntime, decision: LanguageDecision
+) -> frozenset[str]:
+    """Languages a reply may be written in for this turn (trusted state)."""
+
+    extra = {decision.temporary_language} if decision.temporary_language else set()
+    return runtime.language.lock.allowed() | extra
+
+
 @router.post("/voice/conversation/end", response_model=OperationResult)
 def end_voice_conversation(
     payload: VoiceConversationEndRequest, runtime: DesktopRuntime = _runtime
 ) -> OperationResult:
     """Erase only this installation's temporary text context; grants nothing."""
     runtime.voice_conversations.end(runtime.principal, payload.conversation_id)
+    # A temporary extra language lasts only for the conversation.
+    runtime.language.lock.begin_conversation()
     return OperationResult(status="ok")
 
 
@@ -941,6 +1037,7 @@ def voice_utterance(
 
     context_generation = runtime.voice_conversations.generation()
     contextual_agent: ContextualVoiceAgent | None = None
+    stream_id: str | None = None
     if runtime.voice_gateway is None:
         runtime.voice_conversations.end(runtime.principal)
         return VoiceResponse(
@@ -949,7 +1046,8 @@ def voice_utterance(
             message=_message("not_configured"),
         )
     identity = runtime.identity
-    if identity is None:
+    bypass = identity_bypass_applies(runtime)
+    if identity is None and not bypass:
         runtime.voice_conversations.end(runtime.principal)
         # Owner voice identity is unavailable: voice input fails closed. There
         # is deliberately NO fallback to an un-verified owner voice session.
@@ -975,11 +1073,23 @@ def voice_utterance(
     speaker: Literal["owner", "guest"] | None = None
     speaker_result: str | None = None
     guest_context = None
-    decision = identity.decide(
-        AudioInput(content=audio, declared_format=AudioFormat.WAV_PCM16)
-    )
-    speaker_result = decision.result.value
-    if decision.speaker_class is SpeakerClass.BLOCKED:
+    if bypass:
+        # DEVELOPMENT VOICE TEST MODE: the owner speaker decision is skipped
+        # for this ordinary turn (visibly; see sam.desktop.voice_mode). The
+        # PermissionEngine, the gateway and the tool-less agent are unchanged,
+        # and an unverified voice can never satisfy a confirmation (below).
+        runtime.activity.add("voice", "Voice turn", "development_identity_bypass")
+        speaker_class = SpeakerClass.OWNER
+        speaker_result = "development_bypass"
+        decision = None
+    else:
+        assert identity is not None
+        decision = identity.decide(
+            AudioInput(content=audio, declared_format=AudioFormat.WAV_PCM16)
+        )
+        speaker_class = decision.speaker_class
+        speaker_result = decision.result.value
+    if decision is not None and decision.speaker_class is SpeakerClass.BLOCKED:
         runtime.voice_conversations.end(runtime.principal)
         runtime.activity.add("voice", "Speaker blocked", decision.reason_code)
         # Say WHY (safely): a missing profile is a setup step, not a failed
@@ -994,7 +1104,8 @@ def voice_utterance(
             speaker_result=speaker_result,
             verification_reason=decision.reason_code,
         )
-    if decision.speaker_class is SpeakerClass.GUEST:
+    if speaker_class is SpeakerClass.GUEST:
+        assert identity is not None
         runtime.voice_conversations.end(runtime.principal)
         guest_context = identity.guest_voice()
         if guest_context is None:
@@ -1012,13 +1123,31 @@ def voice_utterance(
         # A context handle never substitutes for the speaker decision above.
         # The gateway must additionally accept this transcript before the
         # wrapper can read prior text or make a model call.
+        stream_id = runtime.voice_streams.begin(payload.stream_id)
         contextual_agent = ContextualVoiceAgent(
             runtime.agent,
             runtime.voice_conversations,
             principal,
             payload.conversation_id,
             context_generation,
+            grounder=lambda question: ground_for(runtime, question),
+            style=VOICE_STYLE,
+            stream=(
+                (lambda lang: runtime.voice_streams.writer(stream_id, lang))
+                if stream_id is not None
+                else None
+            ),
+            # The decided response language is en/fa, or a language the
+            # owner explicitly asked for this turn (policy-decided, trusted).
+            language_guard=lambda text, decided: reply_violation(
+                text,
+                runtime.language.lock.allowed() | ({decided} if decided else set()),
+            ),
         )
+        if payload.conversation_id is None:
+            # A new conversation: back to English/Persian (the last owner
+            # language still guides an ambiguous first utterance).
+            runtime.language.lock.begin_conversation()
         boundary = runtime.voice_boundary_for(preference, agent=contextual_agent)
         session_id = runtime.voice_session()
         speaker = "owner"
@@ -1038,9 +1167,10 @@ def voice_utterance(
                 session_id=session_id,
                 audio=AudioInput(content=audio, declared_format=AudioFormat.WAV_PCM16),
             ),
-            # A guest can never satisfy a confirmation.
+            # A guest can never satisfy a confirmation, and neither can a
+            # voice whose identity was not verified (development bypass).
             confirmation_id=None
-            if guest_context is not None
+            if guest_context is not None or bypass
             else payload.confirmation_id,
             hold=is_stop_phrase if payload.hands_free else None,
         )
@@ -1075,8 +1205,13 @@ def voice_utterance(
         )
     if voice.status is VoiceProcessingStatus.SUCCEEDED:
         decision_lang = runtime.language.resolve(
-            preference, voice.transcript or "", stt_language=voice.language
+            preference,
+            voice.transcript or "",
+            stt_language=voice.language,
+            allow_explicit=speaker == "owner",
         )
+        if speaker == "owner" and outcome.forwarded_to_agent:
+            runtime.language.commit(decision_lang)
         if identity is not None and decision_lang.user_language is not None:
             identity.audit.record(
                 "language_detected", "ok", decision_lang.user_language
@@ -1120,20 +1255,48 @@ def voice_utterance(
                 speech_id=spoken_error.speech_id if spoken_error else None,
                 speech_reason=spoken_error.reason_code if spoken_error else None,
             )
+        streamed = (
+            contextual_agent is not None
+            and contextual_agent.streamed
+            and stream_id is not None
+        )
+        reply_text = (
+            strip_citation_tags(outcome.agent_message) or outcome.agent_message
+            if outcome.agent_message
+            else None
+        )
         spoken = (
             runtime.sam_speech.queue(
-                outcome.agent_message, decision_lang.response_language
+                spoken_text(outcome.agent_message) or outcome.agent_message,
+                decision_lang.response_language,
             )
-            if speaker == "owner" and outcome.agent_message
+            if speaker == "owner" and outcome.agent_message and not streamed
+            else None
+        )
+        citations = contextual_agent.citations if contextual_agent else ()
+        voice_apps = getattr(runtime, "app_commands", None)
+        if voice_apps is not None and voice_apps.handled(voice.utterance_id):
+            citations = ()
+        if citations:
+            runtime.activity.add("knowledge", "Answer grounded in Knowledge", "cited")
+        app_commands = getattr(runtime, "app_commands", None)
+        app_pending = (
+            app_commands.take_confirmation(voice.utterance_id)
+            if app_commands is not None and speaker == "owner"
             else None
         )
         return VoiceResponse(
+            # An app set to CONFIRM REQUIRED: the owner answers the standard
+            # dialog by hand (a voice can never satisfy a confirmation).
+            challenge=_challenge(runtime, app_pending) if app_pending else None,
             status="ok",
             speech_id=spoken.speech_id if spoken else None,
             speech_reason=spoken.reason_code if spoken else None,
+            speech_stream=stream_id if streamed else None,
+            citations=_citations(citations),
             transcript=voice.transcript,
             forwarded_to_agent=outcome.forwarded_to_agent,
-            reply=outcome.agent_message,
+            reply=reply_text,
             speaker=speaker,
             speaker_result=speaker_result,
             language=decision_lang.response_language,
@@ -1173,9 +1336,26 @@ WAKE_TIMEOUT_SECONDS = 10.0
 
 
 def _voice_activation(runtime: DesktopRuntime) -> Literal["on", "off", "unavailable"]:
-    if runtime.wake_transcriber is None or runtime.identity is None:
+    if runtime.wake_transcriber is None:
+        return "unavailable"
+    if runtime.identity is None and runtime.voice_identity_mode != "development_bypass":
         return "unavailable"
     return "on" if runtime.owner_settings.voice_activation() else "off"
+
+
+@router.post("/voice/stream", response_model=VoiceStreamResponse)
+def voice_stream(
+    payload: VoiceStreamRequest, runtime: DesktopRuntime = _owner_runtime
+) -> VoiceStreamResponse:
+    """Speech tickets queued so far for one streamed owner turn (ids only)."""
+
+    ids, done, known = runtime.voice_streams.poll(payload.stream_id, payload.after)
+    return VoiceStreamResponse(
+        status="ok" if known else "rejected",
+        reason_code=None if known else "stream_unknown",
+        speech_ids=ids,
+        done=done,
+    )
 
 
 @router.post("/voice/wake", response_model=VoiceWakeResponse)
@@ -1243,11 +1423,18 @@ def voice_wake(
     # owner conversation until THIS recording passes local speaker recognition.
     if not match.wake:
         return VoiceWakeResponse(status="ok")
-    assert runtime.identity is not None
-    decision = runtime.identity.decide(
-        AudioInput(content=audio, declared_format=AudioFormat.WAV_PCM16)
-    )
-    if decision.speaker_class is not SpeakerClass.OWNER:
+    bypass = identity_bypass_applies(runtime)
+    if bypass:
+        # DEVELOPMENT VOICE TEST MODE: never verify identity from the short
+        # wake clip. The greeting is fixed text (no model call) and waking
+        # grants nothing.
+        decision = None
+    else:
+        assert runtime.identity is not None
+        decision = runtime.identity.decide(
+            AudioInput(content=audio, declared_format=AudioFormat.WAV_PCM16)
+        )
+    if decision is not None and decision.speaker_class is not SpeakerClass.OWNER:
         reason = _BLOCKED_REASON.get(decision.reason_code, "voice_identity_unavailable")
         if decision.speaker_class is SpeakerClass.GUEST:
             reason = "guest_not_allowed"
@@ -1259,17 +1446,30 @@ def voice_wake(
 
     # A Persian wake is acknowledged in Persian. A bare Latin name follows
     # the active conversation language supplied as a presentation preference.
+    # Language lock: the acknowledgement is only ever English or Persian.
+    current = runtime.language.lock.state().current
     language: LanguageCode = (
-        "fa" if isinstance(text, str) and "سام" in text else payload.language
+        "fa"
+        if isinstance(text, str) and "سام" in text
+        else (
+            payload.language
+            if payload.language in ("en", "fa")
+            else (current if current in ("en", "fa") else "en")
+        )
     )
     greeting = GREETING.get(language)
     spoken = runtime.sam_speech.queue(greeting, language) if greeting else None
-    runtime.activity.add("voice", "Owner wake recognized", "owner_verified")
+    runtime.activity.add(
+        "voice",
+        "Wake recognized",
+        "development_identity_bypass" if bypass else "owner_verified",
+    )
     return VoiceWakeResponse(
         status="ok",
         wake=True,
         followed=match.followed,
-        owner_verified=True,
+        owner_verified=not bypass,
+        identity_mode=runtime.voice_identity_mode,
         speech_id=spoken.speech_id if spoken else None,
         speech_reason=spoken.reason_code if spoken else "speech_language_unavailable",
         language=language,

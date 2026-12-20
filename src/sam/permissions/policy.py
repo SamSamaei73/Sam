@@ -38,6 +38,11 @@ class PolicyEntry:
 # `terminal:execute` is HIGH even though no terminal tool exists yet).
 _POLICY: dict[tuple[PermissionResource, PermissionAction], PolicyEntry] = {
     # --- filesystem -------------------------------------------------
+    # Owner-approved Mac applications: launching an app or opening an allowed
+    # place/URL in it is LOW; per-app "confirm" grants still add confirmation.
+    # Clicking and typing inside apps stay COMPUTER actions (MEDIUM / HIGH).
+    (_R.APPLICATION, _A.READ): PolicyEntry(RiskLevel.LOW, False),
+    (_R.APPLICATION, _A.EXECUTE): PolicyEntry(RiskLevel.LOW, False),
     (_R.FILESYSTEM, _A.READ): PolicyEntry(RiskLevel.LOW, False),
     (_R.FILESYSTEM, _A.WRITE): PolicyEntry(RiskLevel.MEDIUM, False),
     (_R.FILESYSTEM, _A.CREATE): PolicyEntry(RiskLevel.MEDIUM, False),

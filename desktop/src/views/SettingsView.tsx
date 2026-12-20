@@ -8,6 +8,8 @@ import { EnrollmentDialog, GuestDialog, RemoveProfileDialog } from "../component
 import { NeonButton } from "../components/primitives";
 import { useSam } from "../state";
 import { SamVoiceSettings } from "../components/SamVoiceSettings";
+import { LanguageLock } from "../components/LanguageLock";
+import { LocalAISettings } from "../components/LocalAISettings";
 
 const CAPABILITY: Record<Capability, { label: string; tone: Tone }> = {
   available: { label: "Available", tone: "ok" },
@@ -95,6 +97,7 @@ export function SettingsView() {
             options={[["auto", t("settings.lang.auto")], ["fa", t("settings.lang.fa")], ["en", t("settings.lang.en")]]}
           />
         </div>
+        <LanguageLock />
       </section>
 
       <section className="glass panel" aria-labelledby="owner-h">
@@ -160,6 +163,7 @@ export function SettingsView() {
         </p>
       </section>
 
+      <DevVoiceModeNotice />
       {identity?.guest.active ? null : <VoiceActivation />}
       <SamVoiceSettings />
 
@@ -192,6 +196,7 @@ export function SettingsView() {
       </section>
 
       <ModelSettings />
+      <LocalAISettings />
 
       <section className="glass panel" aria-labelledby="vp-h">
         <h3 id="vp-h">{t("settings.voiceProcessing")}</h3>
@@ -304,6 +309,19 @@ export function SettingsView() {
   );
 }
 
+/** Development Voice Test Mode: impossible to miss while it is on. */
+function DevVoiceModeNotice() {
+  const { status, identity, t } = useSam();
+  if (status?.voice_identity_mode !== "development_bypass") return null;
+  return (
+    <section className="glass panel dev-voice-panel" aria-labelledby="dev-voice-h" role="status">
+      <h3 id="dev-voice-h">{t("devVoice.notice")}</h3>
+      <p className="muted">{t("devVoice.detail")}</p>
+      {identity?.enrolled !== true ? <p className="faint">{t("devVoice.enrollment")}</p> : null}
+    </section>
+  );
+}
+
 /** Which build is running: version, commit, build time and shell type. */
 function About() {
   const { status, t } = useSam();
@@ -327,6 +345,12 @@ function About() {
           <>
             <dt>{t("about.shell")}</dt>
             <dd>{shell === "release" ? t("about.release") : t("about.development")}</dd>
+          </>
+        ) : null}
+        {status?.voice_identity_mode === "development_bypass" ? (
+          <>
+            <dt>{t("devVoice.badge")}</dt>
+            <dd className="dev-voice-text">{t("devVoice.notice")}</dd>
           </>
         ) : null}
       </dl>

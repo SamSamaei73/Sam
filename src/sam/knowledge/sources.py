@@ -55,6 +55,8 @@ def validate_declared_type(content: bytes, declared: ResourceType) -> None:
                 f"declared resource type {declared.value} must be text but "
                 "content contains a null byte"
             )
+    if declared is ResourceType.DOCX and not content.startswith(b"PK\x03\x04"):
+        raise UnsupportedResourceError("declared resource type is docx but not a ZIP")
     conflict = sniff_conflicting_type(content, declared)
     if conflict is not None:
         raise UnsupportedResourceError(

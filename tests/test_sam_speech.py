@@ -186,6 +186,7 @@ def test_normal_owner_reply_is_automatically_queued_without_step_up() -> None:
 
 def test_tts_failure_keeps_successful_response_and_transcript() -> None:
     b = WakeBridge()
+    b.agent.reply = "سلام، حالت چطوره؟"  # a Persian reply; no Persian voice here
     b.enroll()
     enable(b)
     result = b.post(
@@ -196,6 +197,21 @@ def test_tts_failure_keeps_successful_response_and_transcript() -> None:
         result["speech_id"] is None
         and result["speech_reason"] == "speech_language_unavailable"
     )
+
+
+def test_reply_is_spoken_in_the_language_it_is_written_in() -> None:
+    """A Persian-language turn whose reply is English is spoken by the English
+    voice (the voice follows the text's script, never the turn's language)."""
+
+    b = WakeBridge()
+    b.enroll()
+    enable(b)
+    result = b.post(
+        "/voice/utterance", {"audio_base64": b.clip(), "language": "fa"}
+    ).json()
+    assert result["speech_id"]
+    played = play(b, result["speech_id"])
+    assert played["kind"] == "local" and played["language"] == "en"
 
 
 def test_speech_mode_grants_no_career_send_or_delete_authority() -> None:

@@ -1,0 +1,217 @@
+"""Settings → Access & Permissions → Applications (owner-bound routes only).
+
+The owner allows, requires confirmation for, or denies each discovered app;
+the PermissionEngine grants are rebuilt from those decisions. "Test access"
+and "Open app" go through the same PermissionEngine path as a voice command.
+The LLM can never call these routes.
+"""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from fastapi import APIRouter, Depends
+from pydantic import BaseModel, ConfigDict, Field
+
+from sam.apps import os_permissions
+from sam.apps.access import valid_place
+from sam.apps.agent import activity_entry
+from sam.apps.catalog import BUNDLE_ID
+from sam.desktop.api import _challenge
+from sam.desktop.models import Challenge
+from sam.desktop.runtime import DesktopRuntime
+from sam.desktop.security import owner_bridge_runtime
+
+router = APIRouter(prefix="/desktop/v1", tags=["desktop-apps"])
+_owner_runtime = Depends(owner_bridge_runtime)
+
+AppState = Literal["not_allowed", "allowed", "confirm_required", "unavailable"]
+
+
+class _Request(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class AppAccessRequest(_Request):
+    bundle_id: str = Field(pattern=BUNDLE_ID.pattern)
+    state: Literal["allowed", "confirm_required", "not_allowed"]
+
+
+class AppOpenRequest(_Request):
+    """Open one app (Settings "Test access"), or retry ONE pending voice/chat
+    action by its confirmation id (the id alone names the app and target)."""
+
+    bundle_id: str | None = Field(default=None, pattern=BUNDLE_ID.pattern)
+    confirmation_id: str | None = Field(default=None, max_length=128)
+
+
+class PlaceRequest(_Request):
+    name: str = Field(min_length=1, max_length=60, pattern=r"^[^/\\\r\n\t]+$")
+    path: str | None = Field(default=None, max_length=1024)
+
+
+class OSSettingsRequest(_Request):
+    permission: Literal["accessibility", "screen_recording", "automation", "microphone"]
+
+
+class AppEntry(BaseModel):
+    bundle_id: str
+    name: str
+    state: AppState
+
+
+class AppsStatus(BaseModel):
+    available: bool
+    apps: list[AppEntry] = []
+    places: dict[str, str] = {}
+    os_permissions: dict[str, str] = {}
+
+
+class AppActionResponse(BaseModel):
+    status: Literal["ok", "confirmation_required", "denied", "not_found", "failed"]
+    app_name: str | None = None
+    confirmation_id: str | None = None
+    reason_code: str | None = None
+    message: str | None = None
+    reference_id: str | None = None
+    challenge: Challenge | None = None
+
+
+def _status(runtime: DesktopRuntime, *, refresh: bool = False) -> AppsStatus:
+    control = runtime.app_control
+    if control is None:
+        return AppsStatus(available=False)
+    states = control.store.states()
+    apps = control.catalog.apps(refresh=refresh)
+    entries = [
+        AppEntry(
+            bundle_id=bundle,
+            name=app.name,
+            state=(
+                "allowed"
+                if states.get(bundle) == "allowed"
+                else "confirm_required"
+                if states.get(bundle) == "confirm"
+                else "not_allowed"
+            ),
+        )
+        for bundle, app in apps.items()
+    ]
+    # Decisions for apps no longer installed stay visible as UNAVAILABLE.
+    entries += [
+        AppEntry(bundle_id=b, name=b, state="unavailable")
+        for b in states
+        if b not in apps
+    ]
+    entries.sort(key=lambda e: (e.state == "not_allowed", e.name.lower()))
+    return AppsStatus(
+        available=True,
+        apps=entries,
+        places=control.store.places(),
+        os_permissions=os_permissions.status(),
+    )
+
+
+@router.post("/apps", response_model=AppsStatus)
+def apps_status(runtime: DesktopRuntime = _owner_runtime) -> AppsStatus:
+    return _status(runtime, refresh=True)
+
+
+@router.post("/apps/access", response_model=AppsStatus)
+def apps_access(
+    payload: AppAccessRequest, runtime: DesktopRuntime = _owner_runtime
+) -> AppsStatus:
+    control = runtime.app_control
+    if control is not None:
+        state = {"allowed": "allowed", "confirm_required": "confirm"}.get(payload.state)
+        control.set_access(payload.bundle_id, state)  # type: ignore[arg-type]
+        app = control.catalog.get(payload.bundle_id)
+        runtime.activity.add(
+            "permission",
+            f"App access: {app.name if app else payload.bundle_id} → "
+            + payload.state.replace("_", " "),
+            "changed",
+        )
+    return _status(runtime)
+
+
+@router.post("/apps/open", response_model=AppActionResponse)
+def apps_launch(
+    payload: AppOpenRequest, runtime: DesktopRuntime = _owner_runtime
+) -> AppActionResponse:
+    """Owner's "Open app" / "Test access": the same PermissionEngine path."""
+
+    control = runtime.app_control
+    if control is None:
+        return AppActionResponse(status="failed")
+    result = None
+    commands = getattr(runtime, "app_commands", None)
+    if payload.confirmation_id and commands is not None:
+        # The retry of a pending voice/chat action (same app, same target).
+        pending = commands.pending_bundle(payload.confirmation_id)
+        if pending is not None and payload.bundle_id not in (None, pending):
+            return AppActionResponse(
+                status="denied", reason_code="confirmation_invalid"
+            )
+        result = commands.confirm(payload.confirmation_id)
+    if result is None and payload.bundle_id is None:
+        return AppActionResponse(
+            status="denied",
+            reason_code="confirmation_invalid",
+            message="That confirmation is no longer valid.",
+        )
+    if result is None:
+        assert payload.bundle_id is not None
+        result = control.launch(
+            payload.bundle_id, confirmation_id=payload.confirmation_id
+        )
+    runtime.activity.add("apps", *activity_entry(result))
+    failed = result.status != "ok"
+    return AppActionResponse(
+        status=result.status,
+        app_name=result.app_name,
+        confirmation_id=result.confirmation_id,
+        reason_code=result.status if failed else None,
+        message=_ACTION_MESSAGES.get(result.status),
+        challenge=(
+            _challenge(runtime, result.confirmation_id)
+            if result.status == "confirmation_required"
+            else None
+        ),
+    )
+
+
+_ACTION_MESSAGES = {
+    "confirmation_required": "Opening this app needs your confirmation.",
+    "denied": "Sam isn't allowed to open this app.",
+    "not_found": "That app isn't installed.",
+    "failed": "That app couldn't be opened.",
+}
+
+
+@router.post("/apps/place", response_model=AppsStatus)
+def apps_place(
+    payload: PlaceRequest, runtime: DesktopRuntime = _owner_runtime
+) -> AppsStatus:
+    control = runtime.app_control
+    if control is not None:
+        if payload.path is None:
+            control.store.set_place(payload.name, None)
+        else:
+            resolved = valid_place(payload.path)
+            if resolved is not None:
+                control.store.set_place(payload.name, str(resolved))
+    return _status(runtime)
+
+
+@router.post("/apps/os-settings", response_model=AppsStatus)
+def apps_os_settings(
+    payload: OSSettingsRequest, runtime: DesktopRuntime = _owner_runtime
+) -> AppsStatus:
+    """Open the matching System Settings pane; Sam never changes it itself."""
+
+    os_permissions.open_settings(payload.permission)
+    return _status(runtime)
+
+
+__all__ = ["router"]

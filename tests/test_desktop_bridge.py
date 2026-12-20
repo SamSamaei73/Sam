@@ -654,6 +654,23 @@ def test_router_has_only_the_documented_routes() -> None:
             ("POST", "/desktop/v1/speech/settings"),
             ("POST", "/desktop/v1/speech/preview"),
             ("POST", "/desktop/v1/speech/play"),
+            ("POST", "/desktop/v1/speech/voices"),
+            ("POST", "/desktop/v1/speech/voices/choose"),
+            ("POST", "/desktop/v1/speech/voices/region"),
+            ("POST", "/desktop/v1/speech/voices/install"),
+            ("POST", "/desktop/v1/speech/voices/preview"),
+            ("POST", "/desktop/v1/language"),
+            ("POST", "/desktop/v1/language/set"),
+            ("POST", "/desktop/v1/local-ai"),
+            ("POST", "/desktop/v1/local-ai/install"),
+            ("POST", "/desktop/v1/local-ai/model"),
+            ("POST", "/desktop/v1/local-ai/mode"),
+            ("POST", "/desktop/v1/local-ai/test"),
+            ("POST", "/desktop/v1/apps"),
+            ("POST", "/desktop/v1/apps/access"),
+            ("POST", "/desktop/v1/apps/open"),
+            ("POST", "/desktop/v1/apps/place"),
+            ("POST", "/desktop/v1/apps/os-settings"),
             # Phase 12: owner voice identity and Guest Mode
             ("GET", "/desktop/v1/voice/identity"),
             ("POST", "/desktop/v1/voice/identity/enroll/begin"),
@@ -694,6 +711,18 @@ def test_router_has_only_the_documented_routes() -> None:
             ("POST", "/desktop/v1/career/outreach"),
             ("POST", "/desktop/v1/career/send"),
             ("POST", "/desktop/v1/career/preferences"),
+            # Knowledge Library, AI model mode, streamed voice speech
+            ("GET", "/desktop/v1/knowledge/library"),
+            ("POST", "/desktop/v1/knowledge/library/cancel"),
+            ("POST", "/desktop/v1/knowledge/library/detail"),
+            ("POST", "/desktop/v1/knowledge/library/dismiss"),
+            ("POST", "/desktop/v1/knowledge/library/import"),
+            ("POST", "/desktop/v1/knowledge/library/install-model"),
+            ("POST", "/desktop/v1/knowledge/library/reindex"),
+            ("POST", "/desktop/v1/knowledge/library/scope"),
+            ("POST", "/desktop/v1/knowledge/library/search"),
+            ("POST", "/desktop/v1/models/mode"),
+            ("POST", "/desktop/v1/voice/stream"),
         ]
     )
 
@@ -724,7 +753,7 @@ def test_desktop_source_has_no_generic_capabilities() -> None:
     assert "PermissionGrant(" not in api_text
     assert "create_grant" not in api_text
     assert "allow_all" not in api_text
-    assert inspect.getsource(desktop_api).count("@router.") == 17
+    assert inspect.getsource(desktop_api).count("@router.") == 18
 
 
 # --------------------------------------------- CRITICAL step-up / audit
@@ -846,6 +875,7 @@ def test_bootstrap_grants_are_exactly_the_documented_set_and_audited() -> None:
         ("knowledge", "write", "default:ingest"),
         ("knowledge", "read", "default:list"),
         ("knowledge", "read", "default:retrieve"),
+        ("knowledge", "read", "default"),
         ("knowledge", "delete", "default"),
         # Phase 14: exactly four PROFESSIONAL grants (delete always confirms).
         ("professional", "read", "profile:read"),

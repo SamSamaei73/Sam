@@ -1,8 +1,10 @@
 import { useState } from "react";
+import type { SamVoiceOptions, SpeakingRate } from "../bridge/types";
 import { useSam } from "../state";
 import { useSession } from "../session";
 import { speechProblem } from "../lib/samVoice";
 import { SamPresence } from "../home/SamPresence";
+import { VoiceLab } from "./VoiceLab";
 
 export function SamVoiceSettings() {
   const { samVoice, setSamVoice, refreshSamVoice, identity, prefs } = useSam();
@@ -11,11 +13,11 @@ export function SamVoiceSettings() {
   const [error, setError] = useState<string | null>(null);
   const guest = identity?.guest.active === true;
   const fa = prefs.uiLanguage === "fa";
-  const change = async (enabled: boolean, external = samVoice?.external_approved ?? false) => {
+  const change = async (enabled: boolean, external = samVoice?.external_approved ?? false, options?: SamVoiceOptions) => {
     if (!enabled) session.stopSpeaking(); // stop audio immediately, before IPC
     setSaving(true);
     setError(null);
-    try { await setSamVoice(enabled, external); }
+    try { await setSamVoice(enabled, external, options); }
     catch { setError("The speech setting couldn't be saved. Try again."); }
     finally { setSaving(false); }
   };
@@ -26,11 +28,21 @@ export function SamVoiceSettings() {
         onChange={(e) => void change(e.target.checked)} />
       <span>{fa ? "سام پاسخ‌ها را با صدا می‌گوید" : "Sam speaks responses"}</span>
     </label>
+    <label className="row">
+      <span>Speaking speed</span>
+      <select aria-label="Speaking speed" value={samVoice?.rate ?? "normal"} disabled={guest || saving || !samVoice}
+        onChange={(e) => void change(samVoice?.enabled ?? false, samVoice?.external_approved ?? false, { rate: e.target.value as SpeakingRate })}>
+        <option value="relaxed">Relaxed</option>
+        <option value="normal">Natural</option>
+        <option value="brisk">Brisk</option>
+      </select>
+    </label>
     <p>{samVoice?.voice_name
       ? `${samVoice.voice_name} · ${samVoice.language} · ${samVoice.external ? samVoice.provider : "On this Mac"}`
       : "No trusted voice is available for the selected language."}</p>
+    <VoiceLab />
     {samVoice?.external ? <>
-      <p>Speech text is sent to {samVoice.provider} for processing. Secret content is withheld; private content stays local. Sam does not switch providers or billing automatically.</p>
+      <p>Speech text is sent to {samVoice.provider} for processing (free tier or usage-based billing on your own account, as shown in the Voice Lab). If it fails, Sam says the same words with the voice on this Mac. Secret content is withheld; private content stays local. Sam does not switch providers or billing automatically.</p>
       <label className="row"><input type="checkbox" checked={samVoice.external_approved}
         disabled={guest || saving} onChange={(e) => void change(samVoice.enabled, e.target.checked)} />
         <span>Allow this configured provider to speak Sam's normal responses</span></label>

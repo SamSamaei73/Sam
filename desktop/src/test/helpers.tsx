@@ -3,13 +3,20 @@ import { vi } from "vitest";
 import { App } from "../App";
 import type { SamBridge } from "../bridge/bridge";
 import type {
+  AppsStatus,
+  LocalAIStatus,
+  RoutingMode,
+  LanguageDefault,
+  LanguageStatus,
   IdentityStatus,
+  VoiceLabResponse,
   OperationResult,
   CareerOverview,
   ProactiveOverview,
   ProfessionalIngestResult,
   ProfessionalProfile,
   ProvidersStatus,
+  LibraryResponse,
   StatusResponse,
   SamVoiceStatus,
 } from "../bridge/types";
@@ -64,6 +71,20 @@ export const baseIdentity: IdentityStatus = {
   persian_tts: "not_configured",
   samples_needed: 3,
   samples_max: 5,
+};
+
+export const emptyLibrary: LibraryResponse = {
+  status: "ok",
+  reason_code: null,
+  message: null,
+  reference_id: null,
+  challenge: null,
+  items: [],
+  search_mode: "hybrid",
+  embedding_model: "multilingual-e5-small (local)",
+  embedding_state: "ready",
+  processing: "local",
+  scope: null,
 };
 
 export const baseProviders: ProvidersStatus = {
@@ -216,6 +237,61 @@ export const emptyIngest: ProfessionalIngestResult = {
 
 export type MockBridge = { [K in keyof SamBridge]: ReturnType<typeof vi.fn> } & SamBridge;
 
+export const appsFixture: AppsStatus = {
+  available: true,
+  apps: [
+    { bundle_id: "com.microsoft.VSCode", name: "Visual Studio Code", state: "allowed" },
+    { bundle_id: "com.apple.finder", name: "Finder", state: "not_allowed" },
+    { bundle_id: "com.apple.mail", name: "Mail", state: "confirm_required" },
+  ],
+  places: { Downloads: "/Users/owner/Downloads", "Sam project": "/Users/owner/Projects/Sam" },
+  os_permissions: { accessibility: "required", screen_recording: "required", automation: "asked_on_first_use", full_disk_access: "not_requested" },
+};
+
+export const localAIFixture: LocalAIStatus = {
+  available: true,
+  runtime: "running",
+  runtime_name: "Ollama",
+  runtime_version: "0.40.25",
+  install_progress: null,
+  mode: "auto",
+  on_device: false,
+  active_model: "qwen3.5:4b",
+  chosen_model: "auto",
+  free_disk_gb: 700,
+  memory_gb: 24,
+  models: [
+    { tag: "qwen3.5:4b", display_name: "Qwen 3.5 4B", family: "qwen", size_gb: 4, ram_gb: 5.5, context_tokens: 32768, languages: ["en", "fa"], roles: ["balanced"], state: "installed", progress: null, selected: false, in_use: true },
+    { tag: "llama3.1:8b", display_name: "Llama 3.1 8B", family: "llama", size_gb: 4.9, ram_gb: 8, context_tokens: 32768, languages: ["en"], roles: [], state: "not_installed", progress: null, selected: false, in_use: false },
+  ],
+};
+
+export const languageFixture: LanguageStatus = {
+  allowed: ["en", "fa"],
+  default_language: "auto",
+  allow_temporary: true,
+  active_language: "fa",
+  temporary_language: null,
+  temporary_language_name: null,
+};
+
+export const voiceLabFixture: VoiceLabResponse = {
+  options: [
+    { voice_id: "macos-samantha", language: "en", provider: "macOS", voice: "Samantha", location: "local",
+      cost: "local_free", state: "ready", selected: true, in_use: true },
+    { voice_id: "tiny-ava-maya", language: "en", provider: "tiny-ava (on this Mac)", voice: "Maya", location: "local",
+      cost: "local_free", state: "ready", selected: false, in_use: false },
+    { voice_id: "elevenlabs", language: "en", provider: "ElevenLabs", voice: "Premium", location: "cloud",
+      cost: "usage", state: "not_configured", selected: false, in_use: false },
+    { voice_id: "tiny-ava-mana", language: "fa", provider: "tiny-ava (on this Mac)", voice: "Mana", location: "local",
+      cost: "local_free", state: "ready", selected: true, in_use: true },
+    { voice_id: "azure-dilara", language: "fa", provider: "Azure AI Speech", voice: "Dilara", location: "cloud",
+      cost: "cloud_free_tier", state: "not_configured", selected: false, in_use: false },
+  ],
+  region: null, regions: ["westeurope", "eastus"], external_approved: false, enabled: true,
+  install_state: "idle", attribution: "Powered by tiny-ava (Mehdi Allahyari / OncillaAI), CC BY 4.0",
+};
+
 export function mockBridge(overrides: Partial<SamBridge> = {}): MockBridge {
   const base: SamBridge = {
     status: vi.fn(async () => baseStatus),
@@ -241,6 +317,31 @@ export function mockBridge(overrides: Partial<SamBridge> = {}): MockBridge {
       reason_code: enabled ? null : "automatic_speech_off",
     })),
     previewSamVoice: vi.fn(async () => ({ ...ok, speech_id: "preview-ticket" })),
+    voiceLab: vi.fn(async () => voiceLabFixture),
+    chooseLabVoice: vi.fn(async () => voiceLabFixture),
+    setLabRegion: vi.fn(async () => voiceLabFixture),
+    languageSettings: vi.fn(async () => languageFixture),
+    localAI: vi.fn(async () => localAIFixture),
+    apps: vi.fn(async () => appsFixture),
+    setAppAccess: vi.fn(async () => appsFixture),
+    launchApp: vi.fn(async () => ({
+      status: "ok" as const,
+      reason_code: null,
+      message: null,
+      reference_id: null,
+      challenge: null,
+      app_name: "Visual Studio Code",
+      confirmation_id: null,
+    })),
+    setPlace: vi.fn(async () => appsFixture),
+    openOsSettings: vi.fn(async () => appsFixture),
+    installLocalAI: vi.fn(async () => localAIFixture),
+    localModel: vi.fn(async () => localAIFixture),
+    setLocalMode: vi.fn(async (mode: RoutingMode) => ({ ...localAIFixture, mode, on_device: mode === "local_private" || mode === "offline_only" })),
+    testLocalAI: vi.fn(async () => ({ status: "ok" as const, reply: "LOCAL OK", model: "qwen3.5:4b", seconds: 1.1, cloud_calls: 0, reason_code: null })),
+    setLanguageSettings: vi.fn(async (d: LanguageDefault, a: boolean) => ({ ...languageFixture, default_language: d, allow_temporary: a })),
+    installLabVoice: vi.fn(async () => voiceLabFixture),
+    previewLabVoice: vi.fn(async () => ({ ...ok, speech_id: "lab-ticket" })),
     playSamSpeech: vi.fn(async () => ({ ...ok, kind: "local" as const, audio_base64: null, audio_format: null, byte_length: null })),
     stopSamSpeech: vi.fn(async () => undefined),
     voiceUtterance: vi.fn(async () => ({
@@ -287,6 +388,17 @@ export function mockBridge(overrides: Partial<SamBridge> = {}): MockBridge {
     guestEnd: vi.fn(async () => ok),
     providersStatus: vi.fn(async () => baseProviders),
     setProviderPreferences: vi.fn(async () => baseProviders),
+    setReasoningMode: vi.fn(async () => baseProviders),
+    voiceStream: vi.fn(async () => ({ ...ok, speech_ids: [], done: true })),
+    libraryList: vi.fn(async () => emptyLibrary),
+    libraryImport: vi.fn(async () => ({ ...ok, job_id: "a".repeat(32), state: "parsing", resource_id: null, duplicate_of: null })),
+    libraryCancel: vi.fn(async () => ok),
+    libraryDismiss: vi.fn(async () => ok),
+    libraryDetail: vi.fn(async () => ({ ...ok, item: null, author: null, language: null, source: null, preview: [] })),
+    librarySearch: vi.fn(async () => ({ ...ok, hits: [] })),
+    libraryReindex: vi.fn(async () => ok),
+    libraryFocus: vi.fn(async (ids: string[] | null) => ({ ...emptyLibrary, scope: ids })),
+    libraryInstallSearch: vi.fn(async () => emptyLibrary),
     professionalProfile: vi.fn(async () => emptyProfessional),
     professionalIngest: vi.fn(async () => ({ ...emptyIngest, ingest_status: "ingested" })),
     proactiveOverview: vi.fn(async () => emptyProactive),

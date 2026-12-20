@@ -1,4 +1,14 @@
 import type {
+  AppAccessChoice,
+  AppActionResponse,
+  AppsStatus,
+  OSPermission,
+  LocalAIStatus,
+  LocalModelTag,
+  LocalTestResult,
+  RoutingMode,
+  LanguageDefault,
+  LanguageStatus,
   ActivityResponse,
   ResponseLanguage,
   ChallengeResponse,
@@ -45,8 +55,18 @@ import type {
   VoiceResponse,
   VoiceWakeResponse,
   SamVoiceStatus,
+  SamVoiceOptions,
   SpeechTicketResponse,
   SpeechPlaybackResponse,
+  LibraryDetailResponse,
+  LibraryFileType,
+  LibraryImportResponse,
+  LibraryResponse,
+  LibrarySearchResponse,
+  ReasoningMode,
+  VoiceStreamResponse,
+  LabLanguage,
+  VoiceLabResponse,
 } from "./types";
 
 /**
@@ -88,14 +108,45 @@ export interface SamBridge {
     handsFree?: boolean,
     /** Context only: the recording must still independently verify its owner. */
     conversationId?: string,
+    /** A fresh random id: Sam speaks phrases while it is still thinking. */
+    streamId?: string,
   ): Promise<VoiceResponse>;
+  /** Speech tickets produced so far for a streamed reply. */
+  voiceStream(streamId: string, after: number): Promise<VoiceStreamResponse>;
   /** Erase temporary context; omission also cancels an in-flight first turn. */
   endVoiceConversation(conversationId?: string): Promise<OperationResult>;
   /** Is this short speech segment Sam's name? LOCAL recognizer; one bit back. */
   voiceWake(audioBase64: string, language?: ResponseLanguage): Promise<VoiceWakeResponse>;
   samVoiceStatus(language: ResponseLanguage): Promise<SamVoiceStatus>;
-  setSamVoice(enabled: boolean, externalApproved: boolean, language: ResponseLanguage): Promise<SamVoiceStatus>;
+  setSamVoice(
+    enabled: boolean,
+    externalApproved: boolean,
+    language: ResponseLanguage,
+    options?: SamVoiceOptions,
+  ): Promise<SamVoiceStatus>;
   previewSamVoice(language: ResponseLanguage): Promise<SpeechTicketResponse>;
+  /** Voice Lab: Sam's fixed voice catalog with honest cost/state labels. */
+  voiceLab(): Promise<VoiceLabResponse>;
+  /** Owner choice of the voice for one language (closed catalog). */
+  chooseLabVoice(language: LabLanguage, voiceId: string): Promise<VoiceLabResponse>;
+  setLabRegion(region: string): Promise<VoiceLabResponse>;
+  /** Owner-started install of the verified on-device voice. */
+  installLabVoice(): Promise<VoiceLabResponse>;
+  /** The same fixed phrase in one exact voice. */
+  previewLabVoice(language: LabLanguage, voiceId: string): Promise<SpeechTicketResponse>;
+  languageSettings(): Promise<LanguageStatus>;
+  localAI(): Promise<LocalAIStatus>;
+  installLocalAI(): Promise<LocalAIStatus>;
+  localModel(action: "install" | "remove" | "default", tag: LocalModelTag): Promise<LocalAIStatus>;
+  setLocalMode(mode: RoutingMode): Promise<LocalAIStatus>;
+  testLocalAI(): Promise<LocalTestResult>;
+  apps(): Promise<AppsStatus>;
+  setAppAccess(bundleId: string, access: AppAccessChoice): Promise<AppsStatus>;
+  /** Open one app, or retry ONE pending app action by its confirmation id. */
+  launchApp(bundleId: string | null, confirmationId?: string): Promise<AppActionResponse>;
+  setPlace(name: string, path: string | null): Promise<AppsStatus>;
+  openOsSettings(permission: OSPermission): Promise<AppsStatus>;
+  setLanguageSettings(defaultLanguage: LanguageDefault, extraOnRequest: boolean): Promise<LanguageStatus>;
   playSamSpeech(speechId: string): Promise<SpeechPlaybackResponse>;
   stopSamSpeech(speechId: string): Promise<void>;
   /** The owner-only hands-free switch (refused in Guest Mode). */
@@ -145,6 +196,26 @@ export interface SamBridge {
   // AI providers, routing and privacy. Read-only status plus the owner's own
   // preferences: nothing here can enable a paid provider or carry a credential.
   providersStatus(): Promise<ProvidersStatus>;
+  /** The owner's reasoning mode. Only Sam's three named modes; never a model id. */
+  setReasoningMode(mode: ReasoningMode): Promise<ProvidersStatus>;
+
+  // Knowledge Library: documents processed and searched LOCALLY. Removing or
+  // replacing a document is confirmed by the Permission Engine.
+  libraryList(): Promise<LibraryResponse>;
+  libraryImport(input: {
+    name: string;
+    resourceType: LibraryFileType;
+    contentBase64: string;
+    replaces?: string;
+    confirmationId?: string;
+  }): Promise<LibraryImportResponse>;
+  libraryCancel(jobId: string): Promise<OperationResult>;
+  libraryDismiss(jobId: string): Promise<OperationResult>;
+  libraryDetail(resourceId: string): Promise<LibraryDetailResponse>;
+  librarySearch(query: string, resourceIds?: string[]): Promise<LibrarySearchResponse>;
+  libraryReindex(resourceId: string): Promise<OperationResult>;
+  libraryFocus(resourceIds: string[] | null): Promise<LibraryResponse>;
+  libraryInstallSearch(): Promise<LibraryResponse>;
   setProviderPreferences(input: ProviderPreferencesInput): Promise<ProvidersStatus>;
 
   // Professional Intelligence: the owner's evidence-backed professional profile.

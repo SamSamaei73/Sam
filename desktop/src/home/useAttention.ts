@@ -159,7 +159,14 @@ export function attentionItems(
   }
   const identity = voice.identity;
   const setup = identity?.setup_state ?? voice.setupState;
-  if (identity?.enrolled === true && identity.profile_compatible !== false) {
+  // Development Voice Test Mode: owner enrollment is informational (shown in
+  // Settings), never a blocker. Missing local voice components still block.
+  const devBypass = status?.voice_identity_mode === "development_bypass";
+  const enrollmentOnly = devBypass && setup !== "models_missing" && setup !== "restart_required"
+    && setup !== "voice_unavailable";
+  if (enrollmentOnly) {
+    // Nothing to do for the basic loop; speaker identity is bypassed.
+  } else if (identity?.enrolled === true && identity.profile_compatible !== false) {
     // Last verification is history, not a persistent setup blocker. Only a
     // failure from the current voice session asks for a retry.
     if (voice.identityIssue) add("owner", "Owner voice", voice.identityIssue,
@@ -168,7 +175,7 @@ export function attentionItems(
   } else if (identity?.reason_code === "profile_load_failed" || identity?.enrolled === null && identity.available) {
     add("owner", "Owner voice", identity.reason_code ?? "profile_load_failed", "The saved owner profile couldn't be loaded.",
       ["Owner voice conversation", "Verified wake greeting"], "Check voice profile", "settings", "Unavailable");
-  } else if (voice.needsSetup || identity?.available && setup !== "enrolled") {
+  } else if (!enrollmentOnly && (voice.needsSetup || identity?.available && setup !== "enrolled")) {
     const detail = setup === "models_missing" ? ["voice_models_missing", "Install the local voice components.", "Install components"]
       : setup === "restart_required" ? ["voice_restart_required", "The installed components need an engine restart.", "Finish setup"]
       : setup === "voice_unavailable" ? ["identity_not_configured", "Local owner verification is unavailable.", "Check voice setup"]

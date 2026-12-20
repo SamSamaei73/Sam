@@ -168,6 +168,9 @@ def test_migrations_are_explicit_ordered_and_idempotent(tmp_path: Path) -> None:
         (2, "durable_idempotency_memory_knowledge"),
         (3, "owner_setting_voice_activation"),
         (4, "owner_approved_speech_mode"),
+        (5, "owner_choices_knowledge_vectors_folders"),
+        (6, "per_language_voices"),
+        (7, "language_lock_and_local_ai"),
     ]
     assert [m.version for m in MIGRATIONS] == list(range(1, CURRENT_VERSION + 1))
 

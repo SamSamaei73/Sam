@@ -25,6 +25,7 @@ class KnowledgeRetriever:
             resource_id=query.resource_id,
             query=query.query,
             limit=query.top_k,
+            resource_ids=query.resource_ids,
         )
         results: list[RetrievalResult] = []
         for match in matches:
@@ -43,6 +44,8 @@ class KnowledgeRetriever:
                     score=match.score,
                     resource=resource,
                     location=chunk.location,
+                    semantic=getattr(match, "semantic", None),
+                    keyword=float(getattr(match, "keyword", 0.0)),
                 )
             )
         return tuple(results)

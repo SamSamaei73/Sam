@@ -9,6 +9,10 @@ dependencies = [
     "fastapi>=0.115,<1.0",
     "httpx>=0.27,<1.0",
     "pydantic-settings>=2.7,<3.0",
+    # Knowledge Library parsers (local, no network): PDFium text + page
+    # boundaries (BSD-3/Apache-2.0) and DOCX (MIT).
+    "pypdfium2>=5.15,<6",
+    "python-docx>=1.2,<2",
     "uvicorn>=0.34,<1.0",
 ]
 

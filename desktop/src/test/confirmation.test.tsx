@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { BridgeError } from "../bridge/bridge";
 import type { Challenge, ResourceInfo } from "../bridge/types";
-import { mockBridge, ok, renderApp } from "./helpers";
+import { emptyLibrary, mockBridge, ok, renderApp } from "./helpers";
 
 const doc: ResourceInfo = {
   resource_id: "r1",
@@ -12,6 +12,17 @@ const doc: ResourceInfo = {
   size_bytes: 1200,
   chunk_count: 2,
   created_at: "2026-01-01T00:00:00Z",
+};
+// The Knowledge Library lists the same document.
+const libraryWithDoc = {
+  ...emptyLibrary,
+  items: [
+    {
+      item_id: doc.resource_id, resource_id: doc.resource_id, job_id: null, title: doc.name, file_type: "txt",
+      size_bytes: doc.size_bytes, added_at: doc.created_at, state: "ready" as const, progress: null,
+      page_count: null, image_only_pages: 0, passages: doc.chunk_count, reason_code: null, replaces: null,
+    },
+  ],
 };
 
 function challenge(risk: Challenge["risk"]): Challenge {
@@ -39,7 +50,7 @@ function setup(risk: Challenge["risk"] = "high") {
         },
   );
   const bridge = mockBridge({
-    knowledgeList: vi.fn(async () => ({ ...ok, resources: [doc] })),
+    libraryList: vi.fn(async () => libraryWithDoc),
     knowledgeRemove: remove,
   });
   renderApp(bridge);
@@ -104,7 +115,7 @@ describe("confirmation dialog", () => {
         : { ...ok, status: "confirmation_required" as const, challenge: challenge("high") },
     );
     renderApp(
-      mockBridge({ knowledgeList: vi.fn(async () => ({ ...ok, resources: [doc] })), knowledgeRemove: remove }),
+      mockBridge({ libraryList: vi.fn(async () => libraryWithDoc), knowledgeRemove: remove }),
     );
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: "Knowledge" }));
@@ -150,7 +161,7 @@ describe("confirmation dialog", () => {
     );
     renderApp(
       mockBridge({
-        knowledgeList: vi.fn(async () => ({ ...ok, resources: [doc] })),
+        libraryList: vi.fn(async () => libraryWithDoc),
         knowledgeRemove: remove,
         decideConfirmation: decide,
       }),
@@ -181,7 +192,7 @@ describe("confirmation dialog", () => {
     }));
     renderApp(
       mockBridge({
-        knowledgeList: vi.fn(async () => ({ ...ok, resources: [doc] })),
+        libraryList: vi.fn(async () => libraryWithDoc),
         knowledgeRemove: remove,
         decideConfirmation: vi.fn(async () => Promise.reject(new BridgeError(code, message))),
       }),

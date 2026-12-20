@@ -40,6 +40,7 @@ def test_environment_selects_only_the_pinned_wespeaker_model(
     assert required_models(settings) == (
         registry.WESPEAKER_MODEL,
         registry.STT_MODELS["small"],
+        registry.STT_MODELS["base"],  # the fast wake-word recognizer
     )
     assert registry.WESPEAKER_MODEL.files[0].name == "voxceleb_resnet34_LM.onnx"
     assert registry.WESPEAKER_MODEL.total_bytes == 26_530_309
@@ -122,3 +123,24 @@ def test_setup_rejects_selector_without_speaker_install() -> None:
     with pytest.raises(SystemExit) as raised:
         setup.main(["--speaker-model", "wespeaker"])
     assert raised.value.code == 2
+
+
+def test_the_wake_recognizer_is_the_small_pinned_base_model_by_default() -> None:
+    settings = Settings()
+    assert settings.local_wake_model == "base"
+    assert registry.stt_model("base").repo_id == "Systran/faster-whisper-base"
+    assert registry.STT_MODELS["base"] in required_models(settings)
+
+
+def test_wake_and_conversation_recognizers_are_separate_and_bounded() -> None:
+    from sam.voice_local.stt import (
+        WAKE_THREADS,
+        LocalWhisperTranscriptionProvider,
+        conversation_threads,
+    )
+
+    assert 2 <= conversation_threads() <= 8 and WAKE_THREADS == 4
+    with pytest.raises(ValueError):
+        LocalWhisperTranscriptionProvider("base", cpu_threads=0)
+    with pytest.raises(ValueError):
+        LocalWhisperTranscriptionProvider("base", cpu_threads=64)

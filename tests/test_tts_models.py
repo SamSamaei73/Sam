@@ -86,6 +86,9 @@ class TestSynthesisRequest:
             "text",
             "trusted_voice_profile",
             "request_id",
+            # Bounded (0.7–1.2) owner speaking speed for native provider
+            # speed controls: a number, never authority, text or voice.
+            "speed",
         }
 
     def test_the_api_key_cannot_enter_a_request_model(self) -> None:

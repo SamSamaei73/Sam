@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-sam-library-install-model"
+description = "Enables the sam_library_install_model command without any pre-configured scope."
+commands.allow = ["sam_library_install_model"]
+
+[[permission]]
+identifier = "deny-sam-library-install-model"
+description = "Denies the sam_library_install_model command without any pre-configured scope."
+commands.deny = ["sam_library_install_model"]

@@ -13,6 +13,17 @@ vi.mock("@tauri-apps/api/core", () => ({
 import { tauriBridge } from "../bridge/tauri";
 
 const METHODS = [
+  "voiceStream",
+  "setReasoningMode",
+  "libraryList",
+  "libraryImport",
+  "libraryCancel",
+  "libraryDismiss",
+  "libraryDetail",
+  "librarySearch",
+  "libraryReindex",
+  "libraryFocus",
+  "libraryInstallSearch",
   "status",
   "chat",
   "knowledgeList",
@@ -33,6 +44,23 @@ const METHODS = [
   "samVoiceStatus",
   "setSamVoice",
   "previewSamVoice",
+  "voiceLab",
+  "chooseLabVoice",
+  "setLabRegion",
+  "installLabVoice",
+  "previewLabVoice",
+  "languageSettings",
+  "setLanguageSettings",
+  "localAI",
+  "installLocalAI",
+  "localModel",
+  "setLocalMode",
+  "testLocalAI",
+  "apps",
+  "setAppAccess",
+  "launchApp",
+  "setPlace",
+  "openOsSettings",
   "playSamSpeech",
   "stopSamSpeech",
   "identityStatus",
@@ -101,7 +129,7 @@ describe("tauri bridge", () => {
     const conversationId = "a".repeat(32);
     await tauriBridge.voiceUtterance("AAAA", undefined, "en", true, conversationId);
     expect(invoke).toHaveBeenLastCalledWith("sam_voice_utterance", {
-      audioBase64: "AAAA", confirmationId: null, language: "en", handsFree: true, conversationId,
+      audioBase64: "AAAA", confirmationId: null, language: "en", handsFree: true, conversationId, streamId: null,
     });
     await tauriBridge.endVoiceConversation(conversationId);
     expect(invoke).toHaveBeenLastCalledWith("sam_voice_conversation_end", { conversationId });

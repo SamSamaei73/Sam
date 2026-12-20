@@ -1,5 +1,5 @@
 import { IconSpeaker, IconStop } from "../components/Icons";
-import { MessageText } from "../components/MessageBubble";
+import { MessageText, Sources } from "../components/MessageBubble";
 import { IconButton } from "../components/primitives";
 import { detectLanguage } from "../lib/language";
 import { useSession } from "../session";
@@ -45,6 +45,7 @@ export function TransientTranscript({ onOpenHistory }: { onOpenHistory: () => vo
         <div className="transient-reply" data-role={shortReply.role} data-status={shortReply.status ?? "ok"}>
           <span className="transient-who">{shortReply.role === "sam" ? t("chat.sam") : "Notice"}</span>
           <MessageText message={shortReply} />
+          <Sources citations={shortReply.citations} />
           {shortReply.status === "failed" && shortReply.referenceId ? (
             <span className="message-meta">Reference: {shortReply.referenceId}</span>
           ) : null}

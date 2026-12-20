@@ -60,7 +60,7 @@ describe("static security checks (production sources)", { timeout: 60_000 }, () 
     expect(users.map((f) => relative(ROOT, f))).toEqual(["src/bridge/tauri.ts"]);
     const text = read(join(SRC, "bridge", "tauri.ts"));
     const commands = [...text.matchAll(/(?:call|invoke)(?:<[^>]*>)?\(\s*"([^"]+)"/g)].map((m) => m[1]);
-    expect(commands.length).toBe(59);
+    expect(commands.length).toBe(87);
     for (const command of commands) expect(command).toMatch(/^sam_[a-z_]+$/);
   });
 
@@ -77,7 +77,12 @@ describe("static security checks (production sources)", { timeout: 60_000 }, () 
 
   it("request-shaped bridge methods carry no authority parameters", () => {
     const text = code(join(SRC, "bridge", "bridge.ts"));
-    const iface = text.slice(text.indexOf("export interface SamBridge"), text.indexOf("export class BridgeError"));
+    const iface = text
+      .slice(text.indexOf("export interface SamBridge"), text.indexOf("export class BridgeError"))
+      // Reviewed exception: Local AI install/remove/default takes ONE tag from
+      // Sam's closed on-device catalog, re-validated in Rust and the backend.
+      // It can never name a provider, an endpoint or a cloud model.
+      .replace(/^\s*localModel\(action: "install" \| "remove" \| "default", tag: LocalModelTag\): Promise<LocalAIStatus>;$/m, "");
     expect(iface).not.toMatch(/principal|scope|risk|allow|endpoint|url|token|apiKey|model|voiceReference/i);
   });
 

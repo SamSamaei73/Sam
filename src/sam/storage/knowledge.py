@@ -32,6 +32,25 @@ from sam.storage.database import Database
 from sam.storage.documents import DocumentMirror, State, WriteThrough, durable
 
 _SEP = "\x1f"
+# A row body is capped at 2,000,000 characters by the schema: a long book's
+# chunks are stored as several ordered parts ("<resource>\x1f<part>"), each
+# well under the cap. Old single-row records (key = resource id) still load.
+_PART_CHARS = 1_500_000
+
+
+def _parts(items: tuple[DocumentChunk, ...]) -> list[str]:
+    parts: list[str] = []
+    current: list[str] = []
+    size = 2
+    for chunk in items:
+        body = chunk.model_dump_json()
+        if current and size + len(body) + 1 > _PART_CHARS:
+            parts.append("[" + ",".join(current) + "]")
+            current, size = [], 2
+        current.append(body)
+        size += len(body) + 1
+    parts.append("[" + ",".join(current) + "]")
+    return parts
 
 
 def _check_resource(resource: KnowledgeResource) -> None:
@@ -47,6 +66,7 @@ def _check_chunks(chunks: tuple[DocumentChunk, ...]) -> None:
 class SQLiteKnowledgeStore(WriteThrough, InMemoryKnowledgeStore):
     def __init__(self, db: Database) -> None:
         super().__init__()
+        self._chunk_json: dict[str, tuple[tuple[DocumentChunk, ...], list[str]]] = {}
         mirror = DocumentMirror(db, "knowledge")
         self._load(mirror.load())
         self._start_mirror(mirror)
@@ -62,13 +82,20 @@ class SQLiteKnowledgeStore(WriteThrough, InMemoryKnowledgeStore):
                 if len(items) != resource.chunk_count:
                     continue
                 _check_resource(resource)
-                _check_chunks(items)
                 resources[f"{collection_id}{_SEP}{resource_id}"] = (
                     resource.model_dump_json()
                 )
-                chunks[resource_id] = (
-                    "[" + ",".join(c.model_dump_json() for c in items) + "]"
-                )
+                # Chunk tuples are immutable: serialise (and secret-check) a
+                # resource's chunks once, not on every later mutation.
+                cached = self._chunk_json.get(resource_id)
+                if cached is None or cached[0] is not items:
+                    _check_chunks(items)
+                    cached = (items, _parts(items))
+                    self._chunk_json[resource_id] = cached
+                for number, part in enumerate(cached[1]):
+                    chunks[f"{resource_id}{_SEP}{number:04d}"] = part
+        for stale in set(self._chunk_json) - set(chunks):
+            del self._chunk_json[stale]
         return {
             "collection": {
                 k: v.model_dump_json() for k, v in self._collections.items()
@@ -108,14 +135,18 @@ class SQLiteKnowledgeStore(WriteThrough, InMemoryKnowledgeStore):
             resources.setdefault(collection_id, {})[resource_id] = resource
         chunks: dict[str, tuple[DocumentChunk, ...]] = {}
         known = {r for bucket in resources.values() for r in bucket}
-        for resource_id, body in state.get("chunks", {}).items():
-            items = tuple(DocumentChunk.model_validate(c) for c in json.loads(body))
+        stored = state.get("chunks", {})
+        for key in sorted(stored, key=lambda k: (k.split(_SEP)[0], k)):
+            resource_id = key.split(_SEP, 1)[0]
+            items = tuple(
+                DocumentChunk.model_validate(c) for c in json.loads(stored[key])
+            )
             if resource_id not in known or any(
                 c.resource_id != resource_id for c in items
             ):
                 raise ValueError("persisted knowledge chunks without their resource")
             _check_chunks(items)
-            chunks[resource_id] = items
+            chunks[resource_id] = chunks.get(resource_id, ()) + items
         for bucket in resources.values():
             for resource_id, resource in bucket.items():
                 if len(chunks.get(resource_id, ())) != resource.chunk_count:

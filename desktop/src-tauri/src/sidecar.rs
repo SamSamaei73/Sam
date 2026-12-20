@@ -37,6 +37,25 @@ pub const READY_TIMEOUT: Duration = Duration::from_secs(45);
 pub const STOP_TIMEOUT: Duration = Duration::from_secs(10);
 const MINIMAL_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
 
+/// DEVELOPMENT VOICE TEST MODE. True only for a shell COMPILED with
+/// `SAM_DEV_VOICE_IDENTITY_BYPASS=1` (desktop/scripts/build-release.sh
+/// --dev-voice-test-mode). It is never read from the runtime environment, a
+/// file, the webview or the backend, so nothing at runtime can turn it on.
+/// When set, the backend is told to skip the owner SPEAKER check for ordinary
+/// voice turns (VOICE_IDENTITY_MODE=development_bypass) and Sam shows
+/// "Development voice identity bypass enabled". Never ship such a build.
+pub const DEV_VOICE_IDENTITY_BYPASS: bool = flag_on(option_env!("SAM_DEV_VOICE_IDENTITY_BYPASS"));
+
+const fn flag_on(value: Option<&str>) -> bool {
+    match value {
+        Some(text) => {
+            let bytes = text.as_bytes();
+            bytes.len() == 1 && bytes[0] == b'1'
+        }
+        None => false,
+    }
+}
+
 /// Explicit owner configuration only. Never inherit the surrounding environment:
 /// the backend validates these values and selectively reads the supplied file.
 fn openrouter_environment(get: impl Fn(&str) -> Option<OsString>) -> Vec<(&'static str, OsString)> {
@@ -182,6 +201,8 @@ impl Sidecar {
             // voice stack: it stays off unless the owner has explicitly set up
             // the verified local models (sam.voice_local.setup).
             .env("VOICE_IDENTITY_ENABLED", "true")
+            .env("LOCAL_AI_ENABLED", "true")
+            .env("APP_CONTROL_ENABLED", "true")
             .current_dir(backend_dir)
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
@@ -191,6 +212,9 @@ impl Sidecar {
         }
         if let Some(account) = account_name() {
             command.env("USER", &account).env("LOGNAME", &account);
+        }
+        if DEV_VOICE_IDENTITY_BYPASS {
+            command.env("VOICE_IDENTITY_MODE", "development_bypass");
         }
         let mut child = command.spawn().map_err(|_| SidecarError::Spawn)?;
         let stdin = child.stdin.take();
@@ -346,6 +370,27 @@ pub fn self_test(data_dir: &str) -> i32 {
         0
     } else {
         1
+    }
+}
+
+#[cfg(test)]
+mod dev_voice_tests {
+    use super::*;
+
+    #[test]
+    fn only_an_exact_one_enables_the_compiled_flag() {
+        assert!(flag_on(Some("1")));
+        for value in [None, Some(""), Some("0"), Some("true"), Some("11"), Some(" 1")] {
+            assert!(!flag_on(value), "{value:?}");
+        }
+    }
+
+    #[test]
+    fn ordinary_builds_never_enable_the_bypass() {
+        // The test build is compiled without SAM_DEV_VOICE_IDENTITY_BYPASS.
+        if option_env!("SAM_DEV_VOICE_IDENTITY_BYPASS").is_none() {
+            assert!(!DEV_VOICE_IDENTITY_BYPASS);
+        }
     }
 }
 
