@@ -154,4 +154,37 @@ describe("In-app control (CDI)", () => {
     expect(bridge.setAppControl).toHaveBeenCalledWith({ control: true });
     expect(await screen.findByRole("checkbox", { name: /Power User mode/ })).toBeEnabled();
   });
+
+  it("macOS permissions show ALLOWED once granted, with why each is needed", async () => {
+    const bridge = mockBridge({
+      apps: vi.fn(async () => ({
+        ...appsFixture,
+        os_permissions: {
+          accessibility: "granted",
+          screen_recording: "granted",
+          automation: "asked_on_first_use",
+          "automation:com.spotify.client": "granted",
+          full_disk_access: "not_requested",
+        },
+      })),
+    });
+    const { panel } = await openApps(bridge);
+    const list = within(panel).getByRole("list", { name: "macOS permissions" });
+    expect(within(list).getAllByText("ALLOWED")).toHaveLength(3);
+    expect(within(list).getByText("Accessibility")).toBeInTheDocument();
+    expect(within(list).getByText("Screen Recording")).toBeInTheDocument();
+    expect(within(list).getByText("Automation (Spotify)")).toBeInTheDocument();
+    expect(within(list).getByText(/arrange windows/)).toBeInTheDocument();
+    expect(within(list).queryByRole("button", { name: "Open System Settings" })).toBeNull();
+  });
+
+  it("each app card offers Allow, Confirm each time, Deny and Test", async () => {
+    const { panel } = await openApps();
+    const list = within(panel).getByRole("list", { name: "Discovered applications" });
+    const finder = within(list).getByText("Finder").closest("li") as HTMLElement;
+    for (const label of ["Allow", "Confirm each time", "Deny", "Test"]) {
+      expect(within(finder).getByText(label)).toBeInTheDocument();
+    }
+  });
 });
+

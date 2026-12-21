@@ -9,11 +9,20 @@ const STATE_LABEL: Record<AppEntry["state"], string> = {
   unavailable: "UNAVAILABLE",
 };
 
-const OS: { key: OSPermission; label: string; why: string }[] = [
-  { key: "accessibility", label: "Accessibility", why: "Only needed to click and type inside apps for you. Opening apps doesn't need it." },
-  { key: "screen_recording", label: "Screen Recording", why: "Only for a single screenshot you ask for. Sam never records your screen." },
-  { key: "automation", label: "Automation", why: "macOS asks per app the first time Sam controls it." },
+const OS: { key: OSPermission; label: string; why: string; stateKey: string }[] = [
+  { key: "accessibility", stateKey: "accessibility", label: "Accessibility", why: "Needed to click, type, scroll and arrange windows inside apps you allowed. Opening apps doesn't need it." },
+  { key: "screen_recording", stateKey: "screen_recording", label: "Screen Recording", why: "Needed only to look at one allowed app's window when you ask Sam to click something. Nothing is recorded or saved." },
+  { key: "automation", stateKey: "automation:com.spotify.client", label: "Automation (Spotify)", why: "Needed to play, pause and skip in Spotify. macOS asks once, the first time." },
 ];
+const OS_STATE: Record<string, string> = {
+  granted: "ALLOWED",
+  required: "REQUIRED",
+  denied: "DENIED",
+  not_determined: "NOT ASKED YET",
+  not_running: "OPEN SPOTIFY TO CHECK",
+  asked_on_first_use: "ASKED ON FIRST USE",
+  unknown: "UNKNOWN",
+};
 
 /**
  * POWER USER preset: app LAUNCH access only, for everyday apps. It cannot
@@ -46,7 +55,9 @@ const CAPABILITY_LABELS: Record<string, string> = {
   "keyboard.type": "Type text (asks each time)",
   "keyboard.shortcut": "Keyboard shortcuts (asks each time)",
   "screen.capture_bounded": "See the allowed app's window",
-  "window.move": "Move windows",
+  "window.move": "Move, resize and center windows",
+  "view.zoom": "Zoom in / out",
+  "local_image.generate": "Create images (on device)",
 };
 const REASON_LABELS: Record<string, string> = {
   os_permission: "needs macOS permission",
@@ -78,12 +89,20 @@ export function ApplicationsAccess() {
   }, [bridge]);
 
   useEffect(() => { void load(); }, [load]);
-  // Coming back from System Settings: re-check OS permissions automatically.
+  // Coming back from System Settings: re-check OS permissions automatically
+  // (on focus, and every few seconds while one is still missing).
   useEffect(() => {
     const refresh = () => void load();
     window.addEventListener("focus", refresh);
     return () => window.removeEventListener("focus", refresh);
   }, [load]);
+  const missing = status?.available === true &&
+    (status.os_permissions.accessibility !== "granted" || status.os_permissions.screen_recording !== "granted");
+  useEffect(() => {
+    if (!missing) return;
+    const timer = window.setInterval(() => void load(), 4000);
+    return () => window.clearInterval(timer);
+  }, [missing, load]);
 
   const act = async (work: () => Promise<AppsStatus>) => {
     setBusy(true);
@@ -126,7 +145,8 @@ export function ApplicationsAccess() {
 
   if (!status?.available) return null;
   const disabled = busy || guest;
-  const needs = OS.filter((p) => status.os_permissions[p.key] === "required");
+  const osState = (p: (typeof OS)[number]) =>
+    status.os_permissions[p.stateKey] ?? (p.key === "automation" ? "asked_on_first_use" : "unknown");
   return (
     <section className="glass panel apps-access" aria-labelledby="apps-h">
       <h3 id="apps-h">Applications</h3>
@@ -135,18 +155,27 @@ export function ApplicationsAccess() {
         payments and account changes always need your confirmation, in every app.
       </p>
 
-      {needs.map((p) => (
-        <div key={p.key} className="os-permission" role="status">
-          <strong>Permission required: {p.label}</strong>
-          <span className="muted small">{p.why}</span>
-          <span className="os-permission-actions">
-            <button type="button" className="btn small" disabled={disabled} onClick={() => void act(() => bridge.openOsSettings(p.key))}>
-              Open System Settings
-            </button>
-            <button type="button" className="btn small" disabled={disabled} onClick={() => void load()}>Retry</button>
-          </span>
-        </div>
-      ))}
+      <ul className="os-permissions" aria-label="macOS permissions">
+        {OS.map((p) => {
+          const state = osState(p);
+          const granted = state === "granted";
+          return (
+            <li key={p.key} className={`os-permission${granted ? " os-permission-ok" : ""}`} data-state={state}>
+              <strong>{granted ? p.label : `Permission required: ${p.label}`}</strong>
+              <span className={`os-state os-state-${granted ? "ok" : "needs"}`}>{OS_STATE[state] ?? state.toUpperCase()}</span>
+              <span className="muted small">{p.why}</span>
+              {!granted ? (
+                <span className="os-permission-actions">
+                  <button type="button" className="btn small" disabled={disabled} onClick={() => void act(() => bridge.openOsSettings(p.key))}>
+                    Open System Settings
+                  </button>
+                  <button type="button" className="btn small" disabled={disabled} onClick={() => void load()}>Retry</button>
+                </span>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
       <p className="muted small">Full Disk Access: not requested. Sam doesn't need it.</p>
 
       <div className="apps-control" role="group" aria-label="In-app control">
@@ -224,12 +253,12 @@ export function ApplicationsAccess() {
                       disabled={disabled || app.state === choice}
                       aria-label={`${choice === "allowed" ? "Allow" : choice === "confirm_required" ? "Require confirmation for" : "Deny"} ${app.name}`}
                       onClick={() => void act(() => bridge.setAppAccess(app.bundle_id, choice))}>
-                      {choice === "allowed" ? "Allow" : choice === "confirm_required" ? "Require confirmation" : "Deny"}
+                      {choice === "allowed" ? "Allow" : choice === "confirm_required" ? "Confirm each time" : "Deny"}
                     </button>
                   ))}
                   <button type="button" className="btn small" disabled={disabled}
                     aria-label={`Test access to ${app.name}`} onClick={() => void launch(app)}>
-                    Test access
+                    Test
                   </button>
                 </>
               )}

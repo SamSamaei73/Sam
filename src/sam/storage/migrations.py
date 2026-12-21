@@ -330,7 +330,27 @@ V8 = Migration(
     ),
 )
 
-MIGRATIONS: tuple[Migration, ...] = (V1, V2, V3, V4, V5, V6, V7, V8)
+# V9: Local Creative Mode (owner-selected on-device image generation).
+_V9_KEYS = (*_V8_KEYS, "image.creative_mode", "image.resolution")
+V9 = Migration(
+    9,
+    "local_creative_mode",
+    (
+        """CREATE TABLE owner_settings_v9 (
+            key TEXT PRIMARY KEY CHECK (key IN ("""
+        + ", ".join(f"'{k}'" for k in _V9_KEYS)
+        + """)),
+            value TEXT NOT NULL CHECK (length(value) BETWEEN 1 AND 120),
+            updated_at TEXT NOT NULL
+        )""",
+        """INSERT INTO owner_settings_v9 (key, value, updated_at)
+            SELECT key, value, updated_at FROM owner_settings""",
+        "DROP TABLE owner_settings",
+        "ALTER TABLE owner_settings_v9 RENAME TO owner_settings",
+    ),
+)
+
+MIGRATIONS: tuple[Migration, ...] = (V1, V2, V3, V4, V5, V6, V7, V8, V9)
 CURRENT_VERSION = MIGRATIONS[-1].version
 
 assert [m.version for m in MIGRATIONS] == list(range(1, len(MIGRATIONS) + 1))

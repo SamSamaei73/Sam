@@ -523,6 +523,58 @@ async fn sam_apps_control(
     .await
 }
 
+/// Create → Image: Local Creative Mode status, model and gallery.
+#[tauri::command]
+async fn sam_images(state: State<'_, AppState>) -> CommandResult {
+    run_async(&state, Route::Images, Some(json!({}))).await
+}
+
+/// Owner: generate one on-device image (prompt text; size from a fixed list).
+#[tauri::command]
+async fn sam_images_generate(
+    state: State<'_, AppState>,
+    prompt: String,
+    resolution: Option<String>,
+    regenerate_of: Option<String>,
+) -> CommandResult {
+    invalid(validate::text(&prompt, 600))?;
+    invalid(validate::optional_id(regenerate_of.as_deref()))?;
+    if let Some(value) = resolution.as_deref() {
+        invalid(validate::text(value, 12))?;
+    }
+    run_async(
+        &state,
+        Route::ImagesGenerate,
+        Some(json!({ "prompt": prompt, "resolution": resolution, "regenerate_of": regenerate_of })),
+    )
+    .await
+}
+
+/// Owner: one image action (delete, save, cancel, install, remove model,
+/// Local Creative Mode on/off). The backend accepts only its fixed list.
+#[tauri::command]
+async fn sam_images_action(
+    state: State<'_, AppState>,
+    action: String,
+    image_id: Option<String>,
+) -> CommandResult {
+    invalid(validate::text(&action, 20))?;
+    invalid(validate::optional_id(image_id.as_deref()))?;
+    run_async(
+        &state,
+        Route::ImagesAction,
+        Some(json!({ "action": action, "image_id": image_id })),
+    )
+    .await
+}
+
+/// Owner: the pixels of one generated image (Sam's own media folder).
+#[tauri::command]
+async fn sam_images_data(state: State<'_, AppState>, image_id: String) -> CommandResult {
+    invalid(validate::id(&image_id))?;
+    run_async(&state, Route::ImagesData, Some(json!({ "image_id": image_id }))).await
+}
+
 /// Add (with a folder path) or remove (without) a named place.
 #[tauri::command]
 async fn sam_apps_place(
@@ -1725,6 +1777,10 @@ pub fn run_app() {
             sam_apps_launch,
             sam_apps_place,
             sam_apps_control,
+            sam_images,
+            sam_images_generate,
+            sam_images_action,
+            sam_images_data,
             sam_apps_os_settings,
         ])
         .build(tauri::generate_context!())

@@ -17,6 +17,7 @@ from sam.apps import os_permissions
 from sam.apps.access import valid_place
 from sam.apps.agent import activity_entry
 from sam.apps.catalog import BUNDLE_ID
+from sam.cdi.spotify import SPOTIFY
 from sam.desktop.api import _challenge
 from sam.desktop.models import Challenge
 from sam.desktop.runtime import DesktopRuntime
@@ -127,7 +128,11 @@ def _status(runtime: DesktopRuntime, *, refresh: bool = False) -> AppsStatus:
         available=True,
         apps=entries,
         places=control.store.places(),
-        os_permissions=os_permissions.status(),
+        os_permissions=os_permissions.status(
+            # Automation is per target app; CDI sends Apple Events only to
+            # Spotify (fixed scripts). Read without ever prompting.
+            (SPOTIFY,) if control.catalog.get(SPOTIFY) is not None else ()
+        ),
         control=runtime.owner_settings.choice("apps.control") == "on",
         power_user=runtime.owner_settings.choice("apps.power_user") == "on",
         capabilities=[

@@ -40,6 +40,7 @@ from sam.core.config import Settings
 from sam.desktop.career_ports import KnowledgePapers, ProfessionalEvidence
 from sam.desktop.conversation import VoiceConversationStore
 from sam.desktop.identity import DesktopVoiceIdentity
+from sam.imagegen.service import ImageService
 from sam.knowledge.audit import InMemoryKnowledgeAuditSink
 from sam.knowledge.engine import KnowledgeEngine
 from sam.knowledge.hybrid_index import HybridKnowledgeIndex, SQLiteVectorStore
@@ -231,6 +232,17 @@ class DesktopRuntime:
         self.local_ai: LocalAIRuntime | None = (
             LocalAIRuntime() if settings.local_ai_enabled else None
         )
+        # Local Creative Mode: on-device image generation (desktop app only).
+        self.images: ImageService | None = None
+        if settings.local_ai_enabled and durable is not None:
+            self.images = ImageService(
+                durable.data_dir / "media" / "images",
+                settings=self.owner_settings.choice,
+                set_setting=self.owner_settings.set_choice,
+                record=lambda kind, label, outcome: self.activity.add(
+                    kind, label, outcome
+                ),
+            )
         self.model_settings = model_settings
         self.mcp_registry = mcp_registry
         self.clock = clock
@@ -508,6 +520,7 @@ class DesktopRuntime:
                 else None
             ),
             settings=self.owner_settings.choice,
+            images=self.images,
         )
         cdi.sync_grants()
         self.app_control.listeners.append(cdi.sync_grants)

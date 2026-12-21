@@ -172,6 +172,7 @@ def test_migrations_are_explicit_ordered_and_idempotent(tmp_path: Path) -> None:
         (6, "per_language_voices"),
         (7, "language_lock_and_local_ai"),
         (8, "cdi_owner_controls"),
+        (9, "local_creative_mode"),
     ]
     assert [m.version for m in MIGRATIONS] == list(range(1, CURRENT_VERSION + 1))
 

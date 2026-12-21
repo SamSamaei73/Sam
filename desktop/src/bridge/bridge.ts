@@ -1,4 +1,8 @@
 import type {
+  ImageAction,
+  ImageData,
+  ImageResolution,
+  ImagesStatus,
   AppAccessChoice,
   AppActionResponse,
   AppsStatus,
@@ -147,6 +151,11 @@ export interface SamBridge {
   setPlace(name: string, path: string | null): Promise<AppsStatus>;
   setAppControl(change: { control?: boolean; powerUser?: boolean }): Promise<AppsStatus>;
   openOsSettings(permission: OSPermission): Promise<AppsStatus>;
+  /** Create → Image: Local Creative Mode, the pinned model and the gallery. */
+  images(): Promise<ImagesStatus>;
+  generateImage(prompt: string, resolution?: ImageResolution, regenerateOf?: string): Promise<ImagesStatus>;
+  imageAction(action: ImageAction, imageId?: string): Promise<ImagesStatus>;
+  imageData(imageId: string): Promise<ImageData>;
   setLanguageSettings(defaultLanguage: LanguageDefault, extraOnRequest: boolean): Promise<LanguageStatus>;
   playSamSpeech(speechId: string): Promise<SpeechPlaybackResponse>;
   stopSamSpeech(speechId: string): Promise<void>;

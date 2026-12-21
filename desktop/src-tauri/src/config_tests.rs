@@ -14,7 +14,7 @@ const MAIN_RS: &str = include_str!("main.rs");
 const CARGO: &str = include_str!("../Cargo.toml");
 const BACKEND_PATHS: &str = include_str!("../../../src/sam/storage/paths.py");
 
-const COMMANDS: [&str; 87] = [
+const COMMANDS: [&str; 91] = [
     "sam_library_list",
     "sam_library_import",
     "sam_library_cancel",
@@ -43,6 +43,10 @@ const COMMANDS: [&str; 87] = [
     "sam_apps_launch",
     "sam_apps_place",
     "sam_apps_control",
+    "sam_images",
+    "sam_images_generate",
+    "sam_images_action",
+    "sam_images_data",
     "sam_apps_os_settings",
     "sam_status",
     "sam_chat",
@@ -559,4 +563,17 @@ fn owned_backend_starts_in_the_background_and_always_stops() {
     let handler = &LIB_RS[exit..];
     assert!(handler.contains("guard.exiting = true;"));
     assert!(handler.contains("backend.stop();"));
+}
+
+#[test]
+fn post_routes_are_never_called_without_a_body() {
+    // The bridge refuses a POST without a JSON body (BridgeError::Invalid),
+    // so a command that passes `None` to a non-GET route can never work.
+    use crate::backend::Route;
+    for route in Route::ALL {
+        let needle = format!("Route::{route:?}, None)");
+        if LIB_RS.contains(&needle) {
+            assert!(route.is_get(), "{route:?} is POST but a command passes no body");
+        }
+    }
 }

@@ -52,12 +52,20 @@ export function accessRows(status: StatusResponse | null, grants: GrantInfo[], g
       state: "not_configured",
       detail: "Sam has no access to your files or disk. Add documents through the Library.",
     },
-    {
-      key: "computer",
-      name: "Computer control",
-      state: ready(status?.computer_control) ? "confirm_required" : "not_configured",
-      detail: "Not connected. Destructive actions would always need your confirmation.",
-    },
+    (() => {
+      // COMPUTER grants exist only while the owner has "Let Sam control
+      // allowed apps" on (scoped per allowed app); typing always asks.
+      const computer = fromGrants(grants, "computer");
+      return {
+        key: "computer",
+        name: "Computer control",
+        state: computer === "not_configured" ? "not_configured" : "confirm_required",
+        detail:
+          computer === "not_configured"
+            ? "Off. Turn on “Let Sam control allowed apps” under Applications below."
+            : "On, only inside apps you allowed. Typing and destructive actions always ask first.",
+      } satisfies AccessRow;
+    })(),
     { key: "github", name: "GitHub", state: "not_configured", detail: "No GitHub connection." },
     { key: "browser", name: "Browser", state: "not_configured", detail: "Sam doesn't browse the web for you." },
     { key: "calendar", name: "Calendar", state: "not_configured", detail: "No calendar connection." },

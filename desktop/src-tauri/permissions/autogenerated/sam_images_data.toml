@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-sam-images-data"
+description = "Enables the sam_images_data command without any pre-configured scope."
+commands.allow = ["sam_images_data"]
+
+[[permission]]
+identifier = "deny-sam-images-data"
+description = "Denies the sam_images_data command without any pre-configured scope."
+commands.deny = ["sam_images_data"]

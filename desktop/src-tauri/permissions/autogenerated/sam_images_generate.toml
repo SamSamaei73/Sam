@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-sam-images-generate"
+description = "Enables the sam_images_generate command without any pre-configured scope."
+commands.allow = ["sam_images_generate"]
+
+[[permission]]
+identifier = "deny-sam-images-generate"
+description = "Denies the sam_images_generate command without any pre-configured scope."
+commands.deny = ["sam_images_generate"]

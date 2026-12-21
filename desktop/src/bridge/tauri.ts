@@ -108,6 +108,11 @@ export const tauriBridge: SamBridge = {
   setAppControl: (change) =>
     call("sam_apps_control", { control: change.control ?? null, powerUser: change.powerUser ?? null }),
   openOsSettings: (permission) => call("sam_apps_os_settings", { permission }),
+  images: () => call("sam_images"),
+  generateImage: (prompt, resolution, regenerateOf) =>
+    call("sam_images_generate", { prompt, resolution: resolution ?? null, regenerateOf: regenerateOf ?? null }),
+  imageAction: (action, imageId) => call("sam_images_action", { action, imageId: imageId ?? null }),
+  imageData: (imageId) => call("sam_images_data", { imageId }),
   setLanguageSettings: (defaultLanguage, allowTemporary) =>
     call("sam_language_set", { defaultLanguage, allowTemporary }),
   playSamSpeech: (speechId) => call("sam_speech_play", { speechId }),

@@ -233,6 +233,20 @@ def _app_info(asn: str) -> FrontApp | None:
     return FrontApp(bundle.group(1), int(pid.group(1))) if bundle and pid else None
 
 
+def running_app(bundle_id: str) -> FrontApp | None:
+    """The running instance of ``bundle_id`` (pid), from LaunchServices."""
+
+    try:
+        out = subprocess.run(  # nosec B603
+            [LSAPPINFO, "find", f"bundleID={bundle_id}"],
+            capture_output=True, text=True, timeout=3, check=False,
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    asn = _ASN.search(out)
+    return _app_info(asn.group(0)) if asn else None
+
+
 def target_app(exclude: frozenset[str], limit: int = 6) -> FrontApp | None:
     """The front-most visible app that is not Sam itself: when the owner
     talks to Sam, Sam's window may be in front of the app they mean."""
@@ -435,6 +449,39 @@ class MacInput:
     type_text = staticmethod(type_text)
     shortcut = staticmethod(shortcut)
     click = staticmethod(click)
+
+    @staticmethod
+    def has_window(bundle_id: str, wait: float = 3.0) -> bool:
+        """Verifier for "open X in <app>": the app shows a focused window
+        within ``wait`` seconds (needs Accessibility)."""
+
+        from sam.cdi import windows
+
+        deadline = time.monotonic() + wait
+        while time.monotonic() < deadline:
+            app = running_app(bundle_id)
+            if app is not None and windows.window_frame(app.pid) is not None:
+                return True
+            time.sleep(0.25)
+        return False
+
+    @staticmethod
+    def window_frame(pid: int) -> object:
+        from sam.cdi import windows
+
+        return windows.window_frame(pid)
+
+    @staticmethod
+    def screen_frame(near: object = None) -> object:
+        from sam.cdi import windows
+
+        return windows.screen_frame(near)  # type: ignore[arg-type]
+
+    @staticmethod
+    def set_window(pid: int, frame: object) -> object:
+        from sam.cdi import windows
+
+        return windows.apply(pid, frame)  # type: ignore[arg-type]
 
     @staticmethod
     def target_app(exclude: frozenset[str]) -> FrontApp | None:

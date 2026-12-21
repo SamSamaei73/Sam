@@ -73,18 +73,71 @@ class FakeInput:
     ) -> None:
         self.calls.append(("click", x, y, button, count))
 
+    window: Any = None
+    refuse_window: bool = False
+
+    def window_frame(self, pid: int) -> Any:
+        from sam.cdi.windows import Frame
+
+        if self.window is None:
+            self.window = Frame(100, 100, 800, 600)
+        return self.window
+
+    def screen_frame(self, near: Any = None) -> Any:
+        from sam.cdi.windows import Frame
+
+        return Frame(0, 0, 1512, 982)
+
+    def set_window(self, pid: int, frame: Any) -> Any:
+        self.calls.append(("window", frame))
+        if self.refuse_window:
+            return self.window
+        self.window = frame
+        return frame
+
+
+TRACKS = [
+    ("So What", "Miles Davis", "spotify:track:1"),
+    ("Freddie Freeloader", "Miles Davis", "spotify:track:2"),
+    ("Blue in Green", "Miles Davis", "spotify:track:3"),
+]
+
 
 class FakeSpotify:
-    def __init__(self, error: str = "") -> None:
+    """A stateful player: commands really change what ``now_playing``
+    reports, so CDI's verification has something real to check. ``frozen``
+    simulates an app that accepts commands but never changes state."""
+
+    def __init__(self, error: str = "", *, frozen: bool = False) -> None:
         self.scripts: list[str] = []
         self.error = error
+        self.frozen = frozen
+        self.state = "playing"
+        self.index = 0
+        self.position = 42
+
+    def commands(self) -> list[str]:
+        return [s for s in self.scripts if s != SCRIPTS["now_playing"]]
 
     def __call__(self, script: str) -> tuple[int, str, str]:
         self.scripts.append(script)
         if self.error:
             return (1, "", self.error)
-        if "player state" in script:
-            return (0, "playing\tSo What\tMiles Davis\n", "")
+        if script == SCRIPTS["now_playing"]:
+            name, artist, track_id = TRACKS[self.index]
+            return (0, f"{self.state}\t{name}\t{artist}\t{track_id}\t{self.position}\n", "")
+        if self.frozen:
+            return (0, "", "")
+        if script == SCRIPTS["play"]:
+            self.state = "playing"
+        elif script == SCRIPTS["pause"]:
+            self.state = "paused"
+        elif script == SCRIPTS["next"]:
+            self.index = (self.index + 1) % len(TRACKS)
+            self.position = 0
+        elif script == SCRIPTS["previous"]:
+            self.index = (self.index - 1) % len(TRACKS)
+            self.position = 0
         return (0, "", "")
 
 
@@ -145,7 +198,15 @@ def approve(cdi: dict[str, Any], cid: str) -> None:
         ("Type hello.", caps.KEYBOARD_TYPE, "type", "hello"),
         ("Click the search field.", caps.MOUSE_CLICK, "click", "the search field"),
         ("press cmd+s", caps.KEYBOARD_SHORTCUT, "shortcut", "cmd+s"),
-        ("Move this window to the left", caps.WINDOW_MOVE, "move_window", None),
+        ("Move this window to the left", caps.WINDOW_MOVE, "window", "left"),
+        ("Center this window", caps.WINDOW_MOVE, "window", "center"),
+        ("resize the window to 1200x800", caps.WINDOW_MOVE, "window", "size:1200x800"),
+        ("Make the window smaller", caps.WINDOW_MOVE, "window", "smaller"),
+        ("Zoom in", caps.VIEW_ZOOM, "zoom", "in"),
+        ("پنجره رو وسط بذار", caps.WINDOW_MOVE, "window", "center"),
+        ("Create a simple blue robot image.", caps.IMAGE_GENERATE, "generate", "simple blue robot"),
+        ("Create an image of a lighthouse at dusk", caps.IMAGE_GENERATE, "generate", "a lighthouse at dusk"),
+        ("Open it in Preview.", caps.IMAGE_OPEN, "open_preview", None),
         ("آهنگ رو قطع کن", caps.MEDIA_PLAYBACK, "pause", None),
         ("آهنگ بعدی", caps.MEDIA_PLAYBACK, "next", None),
         ("سام، موزیک پخش کن", caps.MEDIA_PLAYBACK, "play", None),
@@ -197,7 +258,7 @@ def test_spotify_playback_runs_fixed_scripts_after_permission(
         outcome = router.handle(said)
         assert outcome is not None and outcome.result.status == "ok", said
         assert outcome.message == reply
-        assert cdi["spotify"].scripts[-1] == SCRIPTS[script]
+        assert cdi["spotify"].commands()[-1] == SCRIPTS[script]
     now = router.handle("What's playing?")
     assert now is not None and now.message == "Now playing: So What by Miles Davis."
     assert all(s in SCRIPTS.values() for s in cdi["spotify"].scripts)
@@ -243,9 +304,9 @@ def test_confirm_each_time_playback_needs_a_fresh_approval(cdi: dict[str, Any]) 
     approve(cdi, cid)
     done = router.confirm(cid)
     assert done is not None and done.status == "ok"
-    assert cdi["spotify"].scripts == [SCRIPTS["pause"]]
+    assert cdi["spotify"].commands() == [SCRIPTS["pause"]]
     assert router.confirm(cid) is None or router.confirm(cid).status != "ok"  # type: ignore[union-attr]
-    assert len(cdi["spotify"].scripts) == 1
+    assert len(cdi["spotify"].commands()) == 1
 
 
 # ------------------------------------------------------- mouse / keyboard
@@ -357,11 +418,11 @@ def test_typed_text_is_bounded(cdi: dict[str, Any]) -> None:
     assert control is not None and control.result.status == "denied"
 
 
-def test_window_move_is_reported_as_not_supported(cdi: dict[str, Any]) -> None:
-    outcome = cdi["router"].handle("Move this window to the left")
-    assert (
-        outcome is not None and outcome.message == "Moving windows isn't supported yet."
-    )
+def test_unrecognised_window_phrases_get_the_supported_list(cdi: dict[str, Any]) -> None:
+    outcome = cdi["router"].handle("Move this window diagonally")
+    assert outcome is not None and outcome.result.status == "not_found"
+    assert outcome.message.startswith("I can center the window")
+    assert not [c for c in cdi["input"].calls if c[0] == "window"]
 
 
 # ------------------------------------------------------- navigation
@@ -402,7 +463,8 @@ def test_manifest_lists_only_real_capabilities_and_no_secrets(
     assert "Spotify (allowed)" in text
     assert "spotify.playback" in text.split("Available now:")[1].split("\n")[0]
     assert "spotify.play_specific (not_configured)" in text
-    assert "window.move (not_supported)" in text
+    assert "window.move" in text.split("Available now:")[1].split("\n")[0]
+    assert "local_image.generate (not_supported)" in text
     assert "Never claim Sam cannot use the computer" in text
     assert "/" not in text.split("Approved places:")[1].split("\n")[0]
     cdi["input"].accessibility = False

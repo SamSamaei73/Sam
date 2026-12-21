@@ -87,6 +87,10 @@ const COMMANDS: &[&str] = &[
     "sam_apps_launch",
     "sam_apps_place",
     "sam_apps_control",
+    "sam_images",
+    "sam_images_generate",
+    "sam_images_action",
+    "sam_images_data",
     "sam_apps_os_settings",
 ];
 

@@ -27,10 +27,13 @@ KEYBOARD_SHORTCUT = "keyboard.shortcut"
 WINDOW_INSPECT = "window.inspect"
 SCREEN_CAPTURE = "screen.capture_bounded"
 WINDOW_MOVE = "window.move"
+VIEW_ZOOM = "view.zoom"
+IMAGE_OPEN = "local_image.open"
 KNOWLEDGE_SEARCH = "knowledge.search"
 LOCAL_LLM = "local_llm"
 CLOUD_LLM = "cloud_llm"
 IMAGE_GENERATE = "local_image.generate"
+LOCAL_IMAGE_GENERATION = IMAGE_GENERATE
 
 
 @dataclass(frozen=True)
@@ -98,7 +101,9 @@ def manifest(
         lines.append("Not available: " + ", ".join(blocked))
     lines.append(
         "Sam's trusted runtime performs these when the owner asks directly "
-        "(for example 'Open Spotify', 'Pause', 'Scroll down', 'فایندر رو باز کن'). "
+        "(for example 'Open Spotify', 'Pause', 'Scroll down', 'Center this window', "
+        "'Create an image of a lighthouse', 'فایندر رو باز کن'). Image generation "
+        "is on-device only and needs the owner's Local Creative Mode. "
         "Never claim Sam cannot use the computer or needs Siri. If something "
         "is not available, give the exact reason above (for example 'Spotify "
         "playback isn't connected yet' or 'Sam needs Accessibility permission'). "
@@ -115,6 +120,7 @@ __all__ = [
     "FILE_OPEN",
     "FOLDER_OPEN",
     "IMAGE_GENERATE",
+    "LOCAL_IMAGE_GENERATION",
     "KEYBOARD_SHORTCUT",
     "KEYBOARD_TYPE",
     "KNOWLEDGE_SEARCH",
@@ -126,6 +132,8 @@ __all__ = [
     "SCROLL",
     "WINDOW_INSPECT",
     "WINDOW_MOVE",
+    "VIEW_ZOOM",
+    "IMAGE_OPEN",
     "CapabilityRegistry",
     "CapabilityStatus",
     "manifest",

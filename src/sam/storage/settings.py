@@ -55,6 +55,10 @@ CHOICES: dict[str, tuple[str, ...]] = {
     # CDI: in-app control (mouse/keyboard/playback) and Power User mode.
     "apps.control": ("off", "on"),
     "apps.power_user": ("off", "on"),
+    # Local Creative Mode: owner-selected ON-DEVICE image generation. Never
+    # switched on by a model, a prompt or another provider's refusal.
+    "image.creative_mode": ("off", "on"),
+    "image.resolution": ("1024x1024", "768x768", "1024x768", "768x1024", "512x512"),
     # Local AI: where Sam's language model runs, and which on-device model.
     "model.routing_mode": ("auto", "cloud_best", "local_private", "offline_only"),
     "model.local_model": (

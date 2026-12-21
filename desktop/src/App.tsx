@@ -13,6 +13,7 @@ import {
   IconProfessional,
   IconSettings,
   IconShield,
+  IconSparkle,
   IconTools,
 } from "./components/Icons";
 import type { StringKey } from "./i18n/strings";
@@ -23,6 +24,7 @@ import { SessionProvider } from "./session";
 import { SamProvider, useSam } from "./state";
 import { ActivityView } from "./views/ActivityView";
 import { CareerView } from "./views/CareerView";
+import { CreateView } from "./views/CreateView";
 import { HistoryView } from "./views/HistoryView";
 import { HomeView } from "./views/HomeView";
 import { KnowledgeView } from "./views/KnowledgeView";
@@ -38,6 +40,7 @@ export type { ViewId } from "./views/viewIds";
 
 const NAV_ICONS: Record<ViewId, ReactNode> = {
   home: <IconHome />,
+  create: <IconSparkle />,
   history: <IconHistory />,
   knowledge: <IconKnowledge />,
   professional: <IconProfessional />,
@@ -51,6 +54,7 @@ const NAV_ICONS: Record<ViewId, ReactNode> = {
 };
 const NAV_KEYS: Record<ViewId, StringKey> = {
   home: "nav.home",
+  create: "nav.create",
   history: "nav.history",
   knowledge: "nav.knowledge",
   professional: "nav.professional",
@@ -64,6 +68,7 @@ const NAV_KEYS: Record<ViewId, StringKey> = {
 };
 const VIEW_ORDER: ViewId[] = [
   "home",
+  "create",
   "professional",
   "career",
   "proactive",
@@ -121,6 +126,8 @@ function Shell() {
 
 function pageFor(view: ViewId): ReactNode {
   switch (view) {
+    case "create":
+      return <CreateView />;
     case "history":
       return <HistoryView />;
     case "knowledge":

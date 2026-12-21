@@ -41,6 +41,7 @@ from sam.permissions.models import (
 )
 
 SAM_BUNDLE = "app.sam.desktop"
+PREVIEW = "com.apple.Preview"
 CONTROL_ORIGIN = "cdi_control"
 
 
@@ -108,8 +109,39 @@ _EN: list[tuple[re.Pattern[str], str, str]] = [
     (re.compile(r"^double[\s-]?click(?:\s+on)?\s+(?P<arg>.+)$", re.I), caps.MOUSE_CLICK, "double_click"),
     (re.compile(r"^right[\s-]?click(?:\s+on)?\s+(?P<arg>.+)$", re.I), caps.MOUSE_CLICK, "right_click"),
     (re.compile(r"^press\s+(?P<arg>(?:(?:cmd|command|shift|ctrl|control|option|alt)\s*\+\s*)*(?:[a-z0-9]|return|enter|escape|tab|space|up|down|left|right))$", re.I), caps.KEYBOARD_SHORTCUT, "shortcut"),
-    (re.compile(r"^(?:move|resize)\s+(?:this|the)\s+window\b.*$", re.I), caps.WINDOW_MOVE, "move_window"),
+    (re.compile(r"^zoom\s+(?P<arg>in|out)$", re.I), caps.VIEW_ZOOM, "zoom"),
 ]  # fmt: skip
+_WIN = r"(?:this|the|my)\s+window"
+# (pattern, op): op None = the matched ``arg`` names the op.
+_WINDOW: list[tuple[re.Pattern[str], str | None]] = [
+    (re.compile(rf"^(?:center|centre)\s+{_WIN}$|^(?:move|put)\s+{_WIN}\s+(?:to\s+|in\s+)?(?:the\s+)?(?:center|centre|middle)$", re.I), "center"),
+    (re.compile(rf"^(?:move|snap|put)\s+{_WIN}\s+(?:to\s+)?(?:the\s+)?(?P<arg>left|right)\s+half(?:\s+of\s+the\s+screen)?$", re.I), None),
+    (re.compile(rf"^(?:move|snap|put)\s+{_WIN}\s+(?:to\s+)?(?:the\s+)?(?P<arg>left|right|top|bottom|up|down)(?:\s+(?:side|edge))?$", re.I), None),
+    (re.compile(rf"^make\s+{_WIN}\s+(?P<arg>bigger|larger|smaller)$", re.I), None),
+    (re.compile(rf"^(?:maximi[sz]e\s+{_WIN}|make\s+{_WIN}\s+(?:fill\s+the\s+screen|full[\s-]?size)|fill\s+the\s+screen\s+with\s+{_WIN})$", re.I), "fill"),
+    (re.compile(rf"^resize\s+{_WIN}\s+to\s+(?P<arg>\d{{3,4}}\s*(?:x|by|×)\s*\d{{3,4}})$", re.I), None),
+    (re.compile(r"^پنجره(?:\s+(?:رو|را))?\s+(?:وسط|وسط\s+صفحه)\s+(?:بذار|ببر|کن)$"), "center"),
+    (re.compile(r"^پنجره(?:\s+(?:رو|را))?\s+(?:ببر|بذار)\s+(?P<arg>چپ|راست|بالا|پایین)$"), None),
+    (re.compile(r"^پنجره(?:\s+(?:رو|را))?\s+(?P<arg>بزرگ‌?\s?تر|کوچیک‌?\s?تر|کوچک‌?\s?تر)\s+کن$"), None),
+]  # fmt: skip
+_WINDOW_WORDS = {
+    "left": "left", "right": "right", "top": "up", "up": "up", "bottom": "down",
+    "down": "down", "bigger": "bigger", "larger": "bigger", "smaller": "smaller",
+    "چپ": "left", "راست": "right", "بالا": "up", "پایین": "down",
+}  # fmt: skip
+_WINDOW_ANY = re.compile(r"^(?:move|resize|snap|center|centre|maximi[sz]e|make)\s+(?:this|the|my)\s+window\b|^پنجره", re.I)
+_IMAGE_NOUN = r"(?:image|picture|photo|illustration|drawing|painting)"
+_IMAGE: list[re.Pattern[str]] = [
+    re.compile(rf"^(?:create|generate|make|draw|paint|render)\s+(?:me\s+)?(?:an?\s+)?{_IMAGE_NOUN}\s+(?:of|showing|with)\s+(?P<arg>.+)$", re.I | re.S),
+    re.compile(rf"^(?:create|generate|make|draw|paint|render)\s+(?:me\s+)?(?:an?\s+)?(?P<arg>.+?)\s+{_IMAGE_NOUN}$", re.I | re.S),
+    re.compile(r"^(?:یه|یک)?\s*(?:عکس|تصویر|نقاشی)\s+(?:از\s+)?(?P<arg>.+?)\s+(?:بساز|بکش|درست\s*کن)$", re.S),
+]  # fmt: skip
+_OPEN_IMAGE = re.compile(
+    r"^(?:open|show)\s+(?:it|that|this|the\s+(?:last\s+|new\s+)?(?:image|picture)|that\s+(?:image|picture))\s+in\s+preview$"
+    r"|^(?:عکس|تصویر|اون)(?:\s+(?:رو|را))?\s+(?:تو|در)\s+(?:preview|پیش‌?\s?نمایش)\s+باز\s+کن$",
+    re.I,
+)
+_ZOOM_FA = re.compile(r"^(?P<arg>بزرگ‌?\s?نمایی|زوم)\s+کن$|^(?P<out>کوچیک‌?\s?نمایی)\s+کن$")
 _FA: list[tuple[re.Pattern[str], str, str]] = [
     (re.compile(r"^(?:موزیک|آهنگ|موسیقی|اسپاتیفای)(?:\s+(?:رو|را))?\s+(?:پخش|پلی)\s*کن$|^(?:یه\s+)?(?:موزیک|آهنگ)\s+بذار$"), caps.MEDIA_PLAYBACK, "play"),
     (re.compile(r"^(?:موزیک|آهنگ|موسیقی|اسپاتیفای)(?:\s+(?:رو|را))?\s+(?:قطع|متوقف|استپ|پاز)\s*کن$"), caps.MEDIA_PLAYBACK, "pause"),
@@ -151,10 +183,48 @@ def clean(text: str) -> str:
     return _TAIL.sub("", text).strip()
 
 
+def _window_intent(said: str) -> Intent | None:
+    for pattern, op in _WINDOW:
+        match = pattern.match(said)
+        if match is None:
+            continue
+        if op is None:
+            arg = match.group("arg")
+            if re.fullmatch(r"\d{3,4}\s*(?:x|by|×)\s*\d{3,4}", arg, re.I):
+                w, h = re.split(r"\s*(?:x|by|×)\s*", arg, flags=re.I)
+                return Intent(caps.WINDOW_MOVE, "window", f"size:{int(w)}x{int(h)}")
+            arg = arg.lower().replace("\u200c", "").replace(" ", "")
+            if "half" in said.lower():
+                return Intent(caps.WINDOW_MOVE, "window", f"{arg}_half")
+            if arg.startswith(("بزرگ",)):
+                return Intent(caps.WINDOW_MOVE, "window", "bigger")
+            if arg.startswith(("کوچیک", "کوچک")):
+                return Intent(caps.WINDOW_MOVE, "window", "smaller")
+            op = _WINDOW_WORDS.get(arg)
+            if op is None:
+                return None
+        return Intent(caps.WINDOW_MOVE, "window", op)
+    if _WINDOW_ANY.match(said):
+        return Intent(caps.WINDOW_MOVE, "window", "unknown")
+    return None
+
+
 def parse_intent(text: str) -> Intent | None:
     said = clean(text)
     if not said:
         return None
+    window = _window_intent(said)
+    if window is not None:
+        return window
+    if _OPEN_IMAGE.match(said):
+        return Intent(caps.IMAGE_OPEN, "open_preview")
+    for pattern in _IMAGE:
+        match = pattern.match(said)
+        if match:
+            return Intent(caps.IMAGE_GENERATE, "generate", match.group("arg").strip())
+    zoom = _ZOOM_FA.match(said)
+    if zoom:
+        return Intent(caps.VIEW_ZOOM, "zoom", "out" if zoom.group("out") else "in")
     for pattern, capability, verb in (*_EN, *_FA):
         match = pattern.match(said)
         if match is None:
@@ -192,6 +262,7 @@ class CdiRouter:
         settings: Callable[[str], str | None] = lambda _key: None,
         registry: CapabilityRegistry | None = None,
         clock: Callable[[], datetime] | None = None,
+        images: Any = None,
     ) -> None:
         self.apps = apps
         self.control = apps.control
@@ -201,6 +272,7 @@ class CdiRouter:
         self.settings = settings
         self.registry = registry or CapabilityRegistry()
         self.clock = clock
+        self.images = images  # ImageService (Local Creative Mode) or None
         self._pending: OrderedDict[str, _Pending] = OrderedDict()
         self._by_execution: OrderedDict[str, str] = OrderedDict()
         self._handled: OrderedDict[str, bool] = OrderedDict()
@@ -238,6 +310,7 @@ class CdiRouter:
             for segment, action, confirm in (
                 ("screen", PermissionAction.READ, state == "confirm"),
                 ("mouse", PermissionAction.WRITE, state == "confirm" or not power),
+                ("window", PermissionAction.WRITE, state == "confirm" or not power),
                 ("keyboard", PermissionAction.EXECUTE, True),
             ):
                 self._seq += 1
@@ -302,9 +375,22 @@ class CdiRouter:
             caps.SCREEN_CAPTURE,
             lambda: self._input_cap(caps.SCREEN_CAPTURE, screen=True),
         )
-        reg.register(
-            caps.WINDOW_MOVE,
-            lambda: CapabilityStatus(caps.WINDOW_MOVE, False, "not_supported"),
+        for name in (caps.WINDOW_MOVE, caps.VIEW_ZOOM):
+            reg.register(name, functools.partial(self._input_cap, name))
+        reg.register(caps.IMAGE_GENERATE, self._image_cap)
+
+    def _image_cap(self) -> CapabilityStatus:
+        if self.images is None:
+            return CapabilityStatus(caps.IMAGE_GENERATE, False, "not_supported")
+        reason = self.images.availability()
+        return CapabilityStatus(
+            caps.IMAGE_GENERATE,
+            reason is None,
+            None
+            if reason is None
+            else "owner_disabled"
+            if reason == "creative_mode_off"
+            else "not_installed",
         )
 
     def _app_cap(self, name: str, bundle: str | None) -> CapabilityStatus:
@@ -343,6 +429,8 @@ class CdiRouter:
     ) -> AppCommandOutcome | None:
         fa = language == "fa"
         intent = parse_intent(text)
+        if intent is not None and intent.capability == caps.IMAGE_OPEN:
+            return self._open_image(language, execution_id)
         if intent is None:
             routed = self._route_open(text, language, execution_id)
             if routed is not None:
@@ -380,6 +468,48 @@ class CdiRouter:
             )
         return None
 
+    def _open_image(
+        self, language: str | None, execution_id: str | None
+    ) -> AppCommandOutcome:
+        """Open Sam's latest generated image in Preview (same app-launch
+        PermissionEngine path; the file is in Sam's own media folder)."""
+
+        fa = language == "fa"
+        images = self.images
+        reason = None
+        if images is None:
+            reason = "image_unavailable"
+        elif images.current is not None and images.current.state == "running":
+            reason = "image_in_progress"
+        latest = images.latest() if images is not None and reason is None else None
+        if reason is None and latest is None:
+            reason = "no_image"
+        if reason is not None or latest is None:
+            result = CdiResult(caps.IMAGE_OPEN, ActionStatus.NOT_AVAILABLE, reason=reason)
+            return AppCommandOutcome(self._app_result(result), reply(result, fa))
+        path = images.path(latest.image_id)
+        if self.control.catalog.get(PREVIEW) is None or path is None:
+            result = CdiResult(
+                caps.IMAGE_OPEN, ActionStatus.NOT_AVAILABLE, "Preview", PREVIEW, "not_installed"
+            )
+            return AppCommandOutcome(self._app_result(result), reply(result, fa))
+        outcome = self._launch(PREVIEW, str(path), "generated image", language, execution_id)
+        if outcome.result.status != "ok":
+            return outcome
+        # Verify: an exit code is not proof. With Accessibility, Preview must
+        # show a window; without it, say only what is known.
+        if self.input is not None and self.input.accessibility_granted():
+            if not self.input.has_window(PREVIEW):
+                result = CdiResult(
+                    caps.IMAGE_OPEN, ActionStatus.FAILED, "Preview", PREVIEW, "not_verified_open"
+                )
+                return AppCommandOutcome(self._app_result(result), reply(result, fa))
+            return outcome
+        return AppCommandOutcome(
+            outcome.result,
+            "تصویر رو برای Preview فرستادم." if fa else "Sent the image to Preview.",
+        )
+
     def _open_url(
         self, url: str, label: str, language: str | None, execution_id: str | None
     ) -> AppCommandOutcome:
@@ -391,9 +521,19 @@ class CdiRouter:
             return AppCommandOutcome(
                 self._app_result(result), reply(result, language == "fa")
             )
-        launched = self.control.launch(browser, url, target_label=label)
+        return self._launch(browser, url, label, language, execution_id)
+
+    def _launch(
+        self,
+        bundle: str,
+        target: str,
+        label: str,
+        language: str | None,
+        execution_id: str | None,
+    ) -> AppCommandOutcome:
+        launched = self.control.launch(bundle, target, target_label=label)
         if launched.status == "confirmation_required" and launched.confirmation_id:
-            self.apps._pending[launched.confirmation_id] = (browser, url, label)
+            self.apps._pending[launched.confirmation_id] = (bundle, target, label)
             if execution_id:
                 _remember(
                     self.apps._by_execution, execution_id, launched.confirmation_id
@@ -417,11 +557,32 @@ class CdiRouter:
                 SPOTIFY,
                 "spotify_not_connected",
             )
-        if intent.capability == caps.WINDOW_MOVE:
+        if intent.capability == caps.WINDOW_MOVE and intent.argument == "unknown":
             return CdiResult(
-                caps.WINDOW_MOVE, ActionStatus.NOT_AVAILABLE, reason="not_supported"
+                caps.WINDOW_MOVE, ActionStatus.NOT_AVAILABLE, reason="window_phrase"
             )
+        if intent.capability == caps.IMAGE_GENERATE:
+            return self._image(intent.argument or "")
         return self._computer(intent, confirmation_id)
+
+    def _image(self, prompt: str) -> CdiResult:
+        from sam.imagegen.models import ImageGenerationRequest
+
+        action = caps.IMAGE_GENERATE
+        if self.images is None:
+            return CdiResult(action, ActionStatus.NOT_AVAILABLE, reason="image_unavailable")
+        width, height = self.images.resolution()
+        result = self.images.generate(ImageGenerationRequest(prompt, width, height))
+        if result.status == "running":
+            return CdiResult(
+                action, ActionStatus.SUCCESS,
+                detail={"model": result.model or "", "image_id": result.image_id or ""},
+            )  # fmt: skip
+        status = {
+            "not_available": ActionStatus.NOT_AVAILABLE,
+            "denied": ActionStatus.DENIED,
+        }.get(result.status, ActionStatus.FAILED)
+        return CdiResult(action, status, reason=result.reason)
 
     def _media(self, verb: str, confirmation_id: str | None) -> CdiResult:
         action = f"spotify.{verb}"
@@ -438,7 +599,8 @@ class CdiRouter:
             return CdiResult(
                 action, ActionStatus.DENIED, "Spotify", SPOTIFY, "app_not_allowed"
             )
-        outcome = self.spotify.run(verb)  # type: ignore[arg-type]
+        # Verified: success means the PLAYER STATE changed, not exit code 0.
+        outcome = self.spotify.verified(verb)  # type: ignore[arg-type]
         if not outcome.ok:
             status = (
                 ActionStatus.NOT_AVAILABLE
@@ -550,6 +712,14 @@ class CdiRouter:
             elif verb == "shortcut":
                 modifiers, key = parse_shortcut(argument) or ((), "")
                 self.input.shortcut(modifiers, key)
+            elif verb == "zoom":
+                self.input.shortcut(("cmd",), "=" if argument == "in" else "-")
+            elif verb == "window":
+                failed = self._move_window(target.pid, argument)
+                if failed:
+                    return CdiResult(
+                        action, ActionStatus.FAILED, name, target.bundle_id, failed
+                    )
             else:
                 count = 2 if verb == "double_click" else 1
                 button = "right" if verb == "right_click" else "left"
@@ -571,6 +741,26 @@ class CdiRouter:
             target.bundle_id,
             detail={"verb": verb, "what": argument[:80] if verb != "type" else ""},
         )
+
+    def _move_window(self, pid: int, op: str) -> str | None:
+        """Plan a clamped frame, apply it, READ IT BACK; None = verified."""
+
+        from sam.cdi.windows import close_enough, plan_frame
+
+        size = None
+        if op.startswith("size:"):
+            w, h = op[5:].split("x")
+            op, size = "size", (int(w), int(h))
+        current = self.input.window_frame(pid)
+        if current is None:
+            return "no_window"
+        planned = plan_frame(op, current, self.input.screen_frame(current), size)
+        if planned is None:
+            return "window_phrase"
+        after = self.input.set_window(pid, planned)
+        if after is None:
+            return "window_refused"
+        return None if close_enough(after, planned) else "window_not_moved"
 
     def _locate(
         self, intent: Intent, target: Any, name: str, confirmation_id: str | None
@@ -681,6 +871,9 @@ _SEGMENT = {
     "right_click": ("mouse", PermissionAction.WRITE),
     "type": ("keyboard", PermissionAction.EXECUTE),
     "shortcut": ("keyboard", PermissionAction.EXECUTE),
+    # Window geometry and view zoom of the allowed app's own window.
+    "window": ("window", PermissionAction.WRITE),
+    "zoom": ("window", PermissionAction.WRITE),
 }
 _VERB_LABEL = {
     "scroll": "Scrolled",
@@ -689,6 +882,8 @@ _VERB_LABEL = {
     "right_click": "Right-clicked",
     "type": "Typed text",
     "shortcut": "Pressed a shortcut",
+    "window": "Arranged the window",
+    "zoom": "Zoomed",
 }
 _MEDIA_LABEL = {
     "play": "Started playback",
@@ -704,7 +899,10 @@ _ACTION_LABEL = {
     caps.KEYBOARD_TYPE: "Typed text",
     caps.KEYBOARD_SHORTCUT: "Pressed a shortcut",
     caps.MEDIA_SPECIFIC: "Play a specific song",
-    caps.WINDOW_MOVE: "Move window",
+    caps.WINDOW_MOVE: "Arranged the window",
+    caps.VIEW_ZOOM: "Zoomed",
+    caps.IMAGE_GENERATE: "Started an image (on device)",
+    caps.IMAGE_OPEN: "Open generated image",
 }
 _MODS = {
     "cmd": "cmd",
@@ -758,6 +956,13 @@ def reply(result: CdiResult, fa: bool) -> str:
             )
             joiner = " از " if fa else " by "
             return f"{prefix}: {d['track']}{joiner}{d.get('artist', '')}."
+        if result.action == caps.IMAGE_GENERATE:
+            model = result.detail.get("model") or "the local model"
+            return (
+                f"دارم روی همین مک با {model} می‌سازمش؛ توی ساختن ← تصویر نشون داده می‌شه."
+                if fa
+                else f"Creating it on this Mac with {model}. It'll appear in Create → Image."
+            )
         return (
             _DONE_FA.get(result.action, "انجام شد.")
             if fa
@@ -784,6 +989,8 @@ _DONE_EN = {
     caps.MOUSE_CLICK: "Clicked it.",
     caps.KEYBOARD_TYPE: "Typed it.",
     caps.KEYBOARD_SHORTCUT: "Done.",
+    caps.WINDOW_MOVE: "Done. The window is in place.",
+    caps.VIEW_ZOOM: "Zoomed.",
 }
 _DONE_FA = {
     "spotify.play": "پخش شد.",
@@ -794,13 +1001,29 @@ _DONE_FA = {
     caps.MOUSE_CLICK: "کلیک کردم.",
     caps.KEYBOARD_TYPE: "نوشتمش.",
     caps.KEYBOARD_SHORTCUT: "انجام شد.",
+    caps.WINDOW_MOVE: "پنجره جابه‌جا شد.",
+    caps.VIEW_ZOOM: "بزرگنمایی شد.",
 }
 _REASONS_EN = {
     "not_installed": "{app} isn't installed on this Mac.",
     "app_not_allowed": "I don't have permission to control {app} yet. You can allow it in Settings → Access & Permissions → Applications.",
     "automation_required": "macOS needs your OK first: allow Sam to control {app} in System Settings → Privacy & Security → Automation, then ask again.",
     "spotify_not_connected": "Playing a specific song needs the Spotify connection, which isn't set up yet. I can play, pause, skip or go back.",
-    "not_supported": "Moving windows isn't supported yet.",
+    "not_supported": "That isn't supported on this Mac.",
+    "window_phrase": "I can center the window, move it to an edge or a half, make it bigger or smaller, fill the screen, or resize it to a size like 1200x800.",
+    "no_window": "{app} has no window in front to arrange.",
+    "window_refused": "{app} didn't let me move its window.",
+    "window_not_moved": "{app} kept its window where it was (it may have a fixed size).",
+    "not_verified": "Spotify didn't respond: the playback state didn't change. If nothing is queued, pick something in Spotify first.",
+    "creative_mode_off": "Local Creative Mode is off. Turn it on in Create → Image to make images on this Mac.",
+    "model_not_installed": "The on-device image model isn't installed yet. You can install it in Create → Image.",
+    "prohibited_content": "I won't create that image.",
+    "invalid_prompt": "Describe the image in one short paragraph (up to 600 characters).",
+    "busy": "I'm still finishing the last image.",
+    "image_unavailable": "On-device image generation isn't available in this build.",
+    "not_verified_open": "I asked {app} to open it, but no window appeared.",
+    "image_in_progress": "The image is still being created. Ask again in a moment.",
+    "no_image": "There's no generated image yet. Ask me to create one first.",
     "control_off": "In-app control is off. Turn on “Let Sam control allowed apps” in Settings → Access & Permissions → Applications.",
     "accessibility_required": "Sam needs Accessibility permission to click and type. Open System Settings → Privacy & Security → Accessibility and turn on Sam.",
     "screen_recording_required": "To find things on screen, Sam needs Screen Recording permission in System Settings → Privacy & Security.",
@@ -821,7 +1044,21 @@ _REASONS_FA = {
     "app_not_allowed": "هنوز اجازه‌ی کنترل {app} رو ندارم. می‌تونید در تنظیمات ← دسترسی‌ها ← برنامه‌ها اجازه بدید.",
     "automation_required": "اول باید در تنظیمات سیستم ← حریم خصوصی ← Automation اجازه بدید سام {app} رو کنترل کنه.",
     "spotify_not_connected": "پخش یه آهنگ مشخص به اتصال اسپاتیفای نیاز داره که هنوز تنظیم نشده. می‌تونم پخش، توقف یا رد کنم.",
-    "not_supported": "جابه‌جا کردن پنجره هنوز پشتیبانی نمی‌شه.",
+    "not_supported": "این کار روی این مک پشتیبانی نمی‌شه.",
+    "window_phrase": "می‌تونم پنجره رو وسط بذارم، ببرم چپ یا راست، بزرگ‌تر یا کوچیک‌تر کنم.",
+    "no_window": "{app} پنجره‌ای جلو نداره.",
+    "window_refused": "{app} اجازه نداد پنجره‌اش رو جابه‌جا کنم.",
+    "window_not_moved": "{app} پنجره‌اش رو جابه‌جا نکرد.",
+    "not_verified": "اسپاتیفای جواب نداد و وضعیت پخش عوض نشد.",
+    "creative_mode_off": "حالت خلاقیت محلی خاموشه. در ساختن ← تصویر روشنش کنید.",
+    "model_not_installed": "مدل تصویر محلی هنوز نصب نشده. از ساختن ← تصویر نصبش کنید.",
+    "prohibited_content": "این تصویر رو نمی‌سازم.",
+    "invalid_prompt": "تصویر رو در یک پاراگراف کوتاه (تا ۶۰۰ نویسه) توصیف کنید.",
+    "busy": "هنوز دارم تصویر قبلی رو تموم می‌کنم.",
+    "image_unavailable": "ساخت تصویر روی دستگاه در این نسخه در دسترس نیست.",
+    "not_verified_open": "از {app} خواستم بازش کنه، ولی پنجره‌ای باز نشد.",
+    "image_in_progress": "تصویر هنوز در حال ساخته. چند لحظه دیگه دوباره بگید.",
+    "no_image": "هنوز تصویری ساخته نشده.",
     "control_off": "کنترل داخل برنامه‌ها خاموشه. در تنظیمات ← دسترسی‌ها ← برنامه‌ها روشنش کنید.",
     "accessibility_required": "برای کلیک و تایپ، سام به مجوز Accessibility در تنظیمات سیستم نیاز داره.",
     "screen_recording_required": "برای پیدا کردن چیزها روی صفحه، سام به مجوز Screen Recording نیاز داره.",

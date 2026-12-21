@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Production desktop artifact (Phase 17): the trusted backend + the Tauri app.
 #   1. build-backend.sh -> $SAM_BACKEND_DIST/python (outside the repository)
-#   2. tauri build (app bundle, not signed with any owner identity) with that
-#      directory bundled as Contents/Resources/backend/python
+#   2. tauri build (app bundle) with that directory bundled as
+#      Contents/Resources/backend/python
+#   3. sign-dev.sh: SAM_DEV_SIGN_IDENTITY (an identity already in the owner's
+#      keychain) or ad hoc. Never notarized or published.
 #
 #   --dev-voice-test-mode   DEVELOPMENT ONLY: compile the shell with
 #                           SAM_DEV_VOICE_IDENTITY_BYPASS=1 (owner speaker
@@ -28,3 +30,6 @@ export SAM_BACKEND_DIST="${SAM_BACKEND_DIST:-$HOME/Library/Caches/app.sam.deskto
 CONFIG="$(printf '{"bundle":{"resources":{"%s/python/":"backend/python/"}}}' "$SAM_BACKEND_DIST")"
 cd "$ROOT/desktop"
 npx tauri build --bundles app --config "$CONFIG"
+# Development signing: a stable identity (SAM_DEV_SIGN_IDENTITY) keeps the
+# owner's macOS permissions across rebuilds; otherwise sealed ad hoc.
+"$HERE/sign-dev.sh" "$ROOT/desktop/src-tauri/target/release/bundle/macos/Sam.app"

@@ -9,6 +9,7 @@ import { BridgeError, type SamBridge } from "./bridge";
 import { detectLanguage, directionFor } from "../lib/language";
 import { bytesToBase64, encodeWav } from "../lib/wav";
 import type {
+  ImagesStatus,
   LocalAIStatus,
   LanguageStatus,
   ActivityItem,
@@ -367,6 +368,18 @@ export function demoBridge(): SamBridge {
     },
     async openOsSettings() {
       return { available: false, apps: [], places: {}, os_permissions: {} };
+    },
+    async images() {
+      return { ...DEMO_IMAGES };
+    },
+    async generateImage() {
+      return { ...DEMO_IMAGES };
+    },
+    async imageAction() {
+      return { ...DEMO_IMAGES };
+    },
+    async imageData(imageId: string) {
+      return { image_id: imageId, data_url: null };
     },
     async localAI() {
       return { ...demoLocal };
@@ -1174,3 +1187,26 @@ function demoProfile(sources: ProSource[]): ProfessionalProfile {
     counts: { technology: 1 },
   };
 }
+
+/** The browser demo has no on-device image runtime. */
+const DEMO_IMAGES: ImagesStatus = {
+  available: false,
+  on_device: true,
+  creative_mode: false,
+  runtime: "not_installed",
+  runtime_name: "mflux (MLX)",
+  runtime_version: "",
+  install_step: null,
+  install_progress: null,
+  install_error: null,
+  model: null,
+  resolution: "1024x1024",
+  job: "idle",
+  job_image_id: null,
+  job_seconds: null,
+  job_reason: null,
+  free_disk_gb: null,
+  images: [],
+  saved_to: null,
+  message: null,
+};

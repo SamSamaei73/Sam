@@ -1230,6 +1230,55 @@ export interface AppsStatus {
   power_user?: boolean;
   capabilities?: CapabilityEntry[];
 }
+export type ImageResolution = "1024x1024" | "768x768" | "1024x768" | "768x1024" | "512x512";
+export type ImageAction = "delete" | "save" | "cancel" | "install" | "remove_model" | "creative_on" | "creative_off";
+export interface ImageItem {
+  image_id: string;
+  model: string;
+  width: number;
+  height: number;
+  created_at: string;
+  seconds: number;
+  prompt: string;
+}
+export interface ImageModelInfo {
+  model_id: string;
+  name: string;
+  version: string;
+  license: string;
+  license_note: string;
+  size_gb: number;
+  ram_gb: number;
+  source: string;
+  revision: string;
+  capabilities: string[];
+}
+/** Create → Image (Local Creative Mode): on-device generation only. */
+export interface ImagesStatus {
+  available: boolean;
+  on_device: boolean;
+  creative_mode: boolean;
+  runtime: "not_installed" | "installing" | "ready" | "error";
+  runtime_name: string;
+  runtime_version: string;
+  install_step: string | null;
+  install_progress: number | null;
+  install_error: string | null;
+  model: ImageModelInfo | null;
+  resolution: ImageResolution;
+  job: "idle" | "running" | "done" | "failed" | "cancelled";
+  job_image_id: string | null;
+  job_seconds: number | null;
+  job_reason: string | null;
+  free_disk_gb: number | null;
+  images: ImageItem[];
+  saved_to: string | null;
+  message: string | null;
+}
+export interface ImageData {
+  image_id: string;
+  data_url: string | null;
+}
 export interface CapabilityEntry {
   name: string;
   available: boolean;

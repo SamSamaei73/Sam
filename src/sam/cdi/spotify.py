@@ -15,6 +15,7 @@ CDI reports NOT_AVAILABLE with guidance.
 from __future__ import annotations
 
 import subprocess  # nosec B404 - fixed binary, fixed scripts, no shell
+import time
 from dataclasses import dataclass
 from typing import Literal
 
@@ -31,11 +32,12 @@ SCRIPTS: dict[str, str] = {
     "previous": f"{_TELL} to previous track",
     "now_playing": (
         f"{_TELL}\n"
-        "if player state is playing then\n"
-        'return "playing" & tab & (name of current track) & tab & (artist of current track)\n'
-        "else\n"
-        'return "paused" & tab & (name of current track) & tab & (artist of current track)\n'
-        "end if\nend tell"
+        "set s to \"paused\"\n"
+        "if player state is playing then set s to \"playing\"\n"
+        "if player state is stopped then return \"stopped\"\n"
+        "return s & tab & (name of current track) & tab & (artist of current track)"
+        " & tab & (id of current track) & tab & (player position as integer)\n"
+        "end tell"
     ),
 }
 
@@ -50,6 +52,8 @@ class PlaybackResult:
     state: str | None = None
     track: str | None = None
     artist: str | None = None
+    track_id: str | None = None
+    position: int | None = None
 
 
 class SpotifyDesktop:
@@ -68,11 +72,58 @@ class SpotifyDesktop:
         if command != "now_playing":
             return PlaybackResult(True)
         parts = out.strip().split("\t")
-        if len(parts) != 3 or parts[0] not in ("playing", "paused"):
+        if len(parts) < 3 or parts[0] not in ("playing", "paused"):
             return PlaybackResult(True, state="stopped")
+        position = int(parts[4]) if len(parts) > 4 and parts[4].isdigit() else None
         return PlaybackResult(
-            True, state=parts[0], track=parts[1][:120], artist=parts[2][:120]
+            True,
+            state=parts[0],
+            track=parts[1][:120],
+            artist=parts[2][:120],
+            track_id=parts[3][:120] if len(parts) > 3 else None,
+            position=position,
         )
+
+    def verified(
+        self, command: Command, sleep: object = None, attempts: int = 6
+    ) -> PlaybackResult:
+        """Run ``command`` and confirm the PLAYER STATE changed, instead of
+        trusting the script's exit code: play → playing, pause → paused,
+        next/previous → another track (or the same one restarted)."""
+
+        if command == "now_playing":
+            return self.run(command)
+        pause = sleep or time.sleep
+        before = self.run("now_playing")
+        if not before.ok:
+            return before
+        done = self.run(command)
+        if not done.ok:
+            return done
+        after = before
+        for _ in range(attempts):
+            pause(0.25)  # type: ignore[operator]
+            after = self.run("now_playing")
+            if not after.ok:
+                return after
+            if _changed(command, before, after):
+                return after
+        return PlaybackResult(False, "not_verified", after.state, after.track, after.artist)
+
+def _changed(command: str, before: PlaybackResult, after: PlaybackResult) -> bool:
+    if command == "play":
+        return after.state == "playing"
+    if command == "pause":
+        return after.state in ("paused", "stopped")
+    if after.track_id and after.track_id != before.track_id:
+        return True
+    # "previous" early in a track restarts it: the position jumps back.
+    return (
+        command == "previous"
+        and after.position is not None
+        and after.position <= 3
+        and (before.position or 0) > after.position
+    )
 
 
 def _osascript(script: str) -> tuple[int, str, str]:

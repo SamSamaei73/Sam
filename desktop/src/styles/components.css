@@ -1117,3 +1117,23 @@
 .apps-capabilities li.on::before { content: "●"; color: var(--ok, #4ade80); margin-right: 6px; }
 .apps-capabilities li.off::before { content: "○"; opacity: 0.5; margin-right: 6px; }
 .apps-capabilities li > span:first-child { flex: 1; }
+
+.os-permissions { list-style: none; margin: 10px 0; padding: 0; display: grid; gap: 8px; }
+.os-permissions .os-permission { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; align-items: center; }
+.os-permissions .os-permission .muted, .os-permissions .os-permission-actions { grid-column: 1 / -1; }
+.os-state { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; padding: 2px 8px; border-radius: 999px; }
+.os-state-ok { color: #7ee2a8; background: rgba(46, 204, 113, 0.12); }
+.os-state-needs { color: #ffcf7a; background: rgba(255, 176, 32, 0.12); }
+
+.create-view { display: grid; gap: 16px; }
+.create-head { display: flex; align-items: center; gap: 12px; }
+.badge.on-device { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; padding: 3px 9px; border-radius: 999px; color: #7ee2a8; background: rgba(46, 204, 113, 0.14); border: 1px solid rgba(46, 204, 113, 0.35); }
+.create-mode { margin: 12px 0; }
+.create-install { margin: 12px 0; padding: 12px 14px; border-radius: 12px; background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.07); }
+.create-form { display: grid; gap: 8px; margin-top: 12px; }
+.create-form textarea { width: 100%; resize: vertical; font: inherit; padding: 10px 12px; border-radius: 10px; background: rgba(0, 0, 0, 0.25); color: inherit; border: 1px solid rgba(255, 255, 255, 0.12); }
+.create-actions, .create-item-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.create-gallery { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
+.create-item { display: grid; gap: 6px; }
+.create-item img, .create-placeholder { width: 100%; height: auto; aspect-ratio: 1; object-fit: cover; border-radius: 12px; background: rgba(255, 255, 255, 0.05); }
+.create-prompt { margin: 0; overflow-wrap: anywhere; }

@@ -18,7 +18,8 @@ const commit = /^[0-9a-f]{7,12}$/.test(git(["rev-parse", "--short=10", "HEAD"]))
 const BUILD = {
   version: pkg.version,
   commit,
-  modified: process.env.SAM_BUILD_MODIFIED === "1",
+  // Uncommitted changes in the tree at build time (or forced by the env).
+  modified: process.env.SAM_BUILD_MODIFIED === "1" || git(["status", "--porcelain", "--untracked-files=no"]) !== "",
   builtAt: new Date().toISOString().replace(/\.\d+Z$/, "Z"),
 };
 

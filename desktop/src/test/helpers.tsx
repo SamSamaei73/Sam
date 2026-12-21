@@ -4,6 +4,7 @@ import { App } from "../App";
 import type { SamBridge } from "../bridge/bridge";
 import type {
   AppsStatus,
+  ImagesStatus,
   LocalAIStatus,
   RoutingMode,
   LanguageDefault,
@@ -248,6 +249,41 @@ export const appsFixture: AppsStatus = {
   os_permissions: { accessibility: "required", screen_recording: "required", automation: "asked_on_first_use", full_disk_access: "not_requested" },
 };
 
+export const imagesFixture: ImagesStatus = {
+  available: true,
+  on_device: true,
+  creative_mode: true,
+  runtime: "ready",
+  runtime_name: "mflux (MLX)",
+  runtime_version: "0.25.0",
+  install_step: null,
+  install_progress: null,
+  install_error: null,
+  model: {
+    model_id: "z-image-turbo-4bit",
+    name: "Z-Image Turbo (4-bit, MLX)",
+    version: "Turbo 6B, mflux 4-bit quantization",
+    license: "Apache-2.0 (upstream Tongyi-MAI/Z-Image-Turbo)",
+    license_note: "Review before commercial use.",
+    size_gb: 5.91,
+    ram_gb: 8,
+    source: "filipstrand/Z-Image-Turbo-mflux-4bit",
+    revision: "b3a8f31115a11f2f9e2fa0bfbc8d78dcc3e6568b",
+    capabilities: ["text_to_image"],
+  },
+  resolution: "1024x1024",
+  job: "idle",
+  job_image_id: null,
+  job_seconds: null,
+  job_reason: null,
+  free_disk_gb: 600,
+  images: [
+    { image_id: "img-0123456789abcdef", model: "Z-Image Turbo (4-bit, MLX)", width: 1024, height: 1024, created_at: "2026-12-21T10:00:00+00:00", seconds: 31.2, prompt: "A simple blue robot" },
+  ],
+  saved_to: null,
+  message: null,
+};
+
 export const localAIFixture: LocalAIStatus = {
   available: true,
   runtime: "running",
@@ -336,6 +372,10 @@ export function mockBridge(overrides: Partial<SamBridge> = {}): MockBridge {
     })),
     setPlace: vi.fn(async () => appsFixture),
     openOsSettings: vi.fn(async () => appsFixture),
+    images: vi.fn(async () => imagesFixture),
+    generateImage: vi.fn(async () => ({ ...imagesFixture, job: "running" as const, job_image_id: "img-00000000000000aa", job_seconds: 0 })),
+    imageAction: vi.fn(async () => imagesFixture),
+    imageData: vi.fn(async (imageId: string) => ({ image_id: imageId, data_url: "data:image/png;base64,iVBORw0KGgo=" })),
     installLocalAI: vi.fn(async () => localAIFixture),
     localModel: vi.fn(async () => localAIFixture),
     setLocalMode: vi.fn(async (mode: RoutingMode) => ({ ...localAIFixture, mode, on_device: mode === "local_private" || mode === "offline_only" })),
