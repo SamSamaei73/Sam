@@ -69,7 +69,7 @@ describe("Create → Image errors", () => {
     renderApp(mockBridge({ images }));
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: "Create" }));
-    expect(await screen.findByText("Create couldn't load. Try again.")).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Create couldn't load. Try again.");
     await user.click(screen.getByRole("button", { name: "Try again" }));
     expect(images).toHaveBeenCalledTimes(2);
   });

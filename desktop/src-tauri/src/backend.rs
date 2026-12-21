@@ -123,11 +123,14 @@ pub enum Route {
     ImagesGenerate,
     ImagesAction,
     ImagesData,
+    MemoryPersonal,
+    MemoryPersonalAction,
+    Improvement,
 }
 
 impl Route {
     #[cfg(test)]
-    pub const ALL: [Route; 88] = [
+    pub const ALL: [Route; 91] = [
         Route::LibraryList,
         Route::LibraryImport,
         Route::LibraryCancel,
@@ -161,6 +164,9 @@ impl Route {
         Route::ImagesGenerate,
         Route::ImagesAction,
         Route::ImagesData,
+        Route::MemoryPersonal,
+        Route::MemoryPersonalAction,
+        Route::Improvement,
         Route::SpeechStatus,
         Route::SpeechSettings,
         Route::SpeechPreview,
@@ -307,6 +313,9 @@ impl Route {
             Route::ImagesGenerate => "/desktop/v1/images/generate",
             Route::ImagesAction => "/desktop/v1/images/action",
             Route::ImagesData => "/desktop/v1/images/data",
+            Route::MemoryPersonal => "/desktop/v1/memory/personal",
+            Route::MemoryPersonalAction => "/desktop/v1/memory/personal/action",
+            Route::Improvement => "/desktop/v1/improvement",
             Route::VoiceStream => "/desktop/v1/voice/stream",
         }
     }

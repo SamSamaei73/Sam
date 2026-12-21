@@ -60,7 +60,7 @@ describe("static security checks (production sources)", { timeout: 60_000 }, () 
     expect(users.map((f) => relative(ROOT, f))).toEqual(["src/bridge/tauri.ts"]);
     const text = read(join(SRC, "bridge", "tauri.ts"));
     const commands = [...text.matchAll(/(?:call|invoke)(?:<[^>]*>)?\(\s*"([^"]+)"/g)].map((m) => m[1]);
-    expect(commands.length).toBe(92);
+    expect(commands.length).toBe(95);
     for (const command of commands) expect(command).toMatch(/^sam_[a-z_]+$/);
   });
 
@@ -136,5 +136,13 @@ describe("static security checks (production sources)", { timeout: 60_000 }, () 
   it("the interface language strings are static (no runtime translation calls)", () => {
     const text = code(join(SRC, "i18n", "strings.ts"));
     expect(text).not.toMatch(/fetch|import\(|Intl\.Translator|translate\(.*await/);
+  });
+});
+
+describe("loading-state consistency", () => {
+  it("views use the one Loader and Notice, never hand-written loading text", () => {
+    const views = productionSources.filter((f) => f.includes(`${join("src", "views")}`));
+    const offenders = views.filter((f) => /["'>]\s*Loading…?\s*["'<]/.test(code(f)));
+    expect(offenders.map((f) => relative(ROOT, f))).toEqual([]);
   });
 });

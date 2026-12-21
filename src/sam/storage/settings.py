@@ -59,6 +59,12 @@ CHOICES: dict[str, tuple[str, ...]] = {
     # switched on by a model, a prompt or another provider's refusal.
     "image.creative_mode": ("off", "on"),
     "image.resolution": ("1024x1024", "768x768", "1024x768", "768x1024", "512x512"),
+    # Personal Life Memory. Personal Reflection Memory (feelings, personal
+    # situations) is the owner's choice and starts OFF; Temporary conversation
+    # creates no new long-term memory while ON.
+    "memory.personal_reflection": ("off", "on"),
+    "memory.temporary": ("off", "on"),
+    "memory.temporary_uses_memory": ("on", "off"),
     # Local AI: where Sam's language model runs, and which on-device model.
     "model.routing_mode": ("auto", "cloud_best", "local_private", "offline_only"),
     "model.local_model": (

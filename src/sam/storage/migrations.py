@@ -350,7 +350,133 @@ V9 = Migration(
     ),
 )
 
-MIGRATIONS: tuple[Migration, ...] = (V1, V2, V3, V4, V5, V6, V7, V8, V9)
+# V10: Personal Life Memory (relational: domains, kinds, time semantics,
+# provenance, links), the separate Engineering Lessons store, and the
+# SelfImprovementEngine's proposals/signals. Closed vocabularies are CHECKed
+# here so no caller (or model) can write an unknown kind of memory. Deleting a
+# memory cascades to its evidence and links (real forgetting; secure_delete).
+_V10_KEYS = (
+    *_V9_KEYS,
+    "memory.personal_reflection",
+    "memory.temporary",
+    "memory.temporary_uses_memory",
+)
+
+
+def _in(values: tuple[str, ...]) -> str:
+    return "(" + ", ".join(f"'{v}'" for v in values) + ")"
+
+
+LIFE_DOMAINS = (
+    "preference", "personal_context", "life_event", "relationship", "goal",
+    "project", "work", "reflection", "routine", "decision",
+)  # fmt: skip
+LIFE_KINDS = (
+    "owner_stated_fact", "owner_preference", "observed_pattern", "sam_inference",
+    "life_event", "decision", "manual_owner_entry",
+)  # fmt: skip
+LIFE_SOURCES = (
+    "conversation", "owner_explicit", "manual_edit", "project", "professional",
+    "connected_app", "outcome", "legacy_memory",
+)  # fmt: skip
+PROPOSAL_STATES = (
+    "observed", "proposed", "investigating", "implementing", "testing",
+    "security_regression", "building", "verifying", "checkpointed",
+    "rejected", "needs_security_review",
+)  # fmt: skip
+
+V10 = Migration(
+    10,
+    "personal_life_memory_and_self_improvement",
+    (
+        """CREATE TABLE owner_settings_v10 (
+            key TEXT PRIMARY KEY CHECK (key IN ("""
+        + ", ".join(f"'{k}'" for k in _V10_KEYS)
+        + """)),
+            value TEXT NOT NULL CHECK (length(value) BETWEEN 1 AND 120),
+            updated_at TEXT NOT NULL
+        )""",
+        """INSERT INTO owner_settings_v10 (key, value, updated_at)
+            SELECT key, value, updated_at FROM owner_settings""",
+        "DROP TABLE owner_settings",
+        "ALTER TABLE owner_settings_v10 RENAME TO owner_settings",
+        f"""CREATE TABLE life_memories (
+            memory_id TEXT PRIMARY KEY CHECK (length(memory_id) BETWEEN 4 AND 64),
+            domain TEXT NOT NULL CHECK (domain IN {_in(LIFE_DOMAINS)}),
+            kind TEXT NOT NULL CHECK (kind IN {_in(LIFE_KINDS)}),
+            layer TEXT NOT NULL CHECK (layer IN
+                ('episodic','semantic','project','personal')),
+            content TEXT NOT NULL CHECK (length(content) BETWEEN 3 AND 1000),
+            subject TEXT CHECK (subject IS NULL OR length(subject) BETWEEN 1 AND 120),
+            scope TEXT NOT NULL CHECK (length(scope) BETWEEN 1 AND 120),
+            temporal TEXT NOT NULL CHECK (temporal IN
+                ('current','historical','temporary','superseded')),
+            importance TEXT NOT NULL CHECK (importance IN ('high','medium','low')),
+            confidence REAL NOT NULL CHECK (confidence BETWEEN 0 AND 1),
+            evidence_count INTEGER NOT NULL CHECK (evidence_count >= 1),
+            pinned INTEGER NOT NULL CHECK (pinned IN (0,1)),
+            status TEXT NOT NULL CHECK (status IN ('active','candidate','archived')),
+            sensitive INTEGER NOT NULL CHECK (sensitive IN (0,1)),
+            source TEXT NOT NULL CHECK (source IN {_in(LIFE_SOURCES)}),
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            last_seen_at TEXT NOT NULL,
+            valid_until TEXT,
+            superseded_by TEXT
+        )""",
+        "CREATE INDEX life_memories_by_status ON life_memories (status, domain)",
+        "CREATE INDEX life_memories_by_subject ON life_memories (subject)",
+        """CREATE TABLE life_memory_evidence (
+            seq INTEGER PRIMARY KEY AUTOINCREMENT,
+            memory_id TEXT NOT NULL REFERENCES life_memories(memory_id)
+                ON DELETE CASCADE,
+            observed_at TEXT NOT NULL,
+            source TEXT NOT NULL CHECK (length(source) BETWEEN 1 AND 40),
+            conversation_ref TEXT CHECK (length(conversation_ref) <= 64),
+            excerpt TEXT CHECK (length(excerpt) <= 240)
+        )""",
+        "CREATE INDEX life_evidence_by_memory ON life_memory_evidence (memory_id)",
+        """CREATE TABLE life_memory_links (
+            from_id TEXT NOT NULL REFERENCES life_memories(memory_id)
+                ON DELETE CASCADE,
+            relation TEXT NOT NULL CHECK (length(relation) BETWEEN 1 AND 40),
+            to_id TEXT NOT NULL REFERENCES life_memories(memory_id)
+                ON DELETE CASCADE,
+            PRIMARY KEY (from_id, relation, to_id)
+        ) WITHOUT ROWID""",
+        """CREATE TABLE engineering_lessons (
+            lesson_id TEXT PRIMARY KEY CHECK (length(lesson_id) BETWEEN 4 AND 64),
+            area TEXT NOT NULL CHECK (length(area) BETWEEN 1 AND 80),
+            issue TEXT NOT NULL CHECK (length(issue) BETWEEN 3 AND 600),
+            root_cause TEXT NOT NULL CHECK (length(root_cause) <= 800),
+            fix TEXT NOT NULL CHECK (length(fix) <= 800),
+            benchmark TEXT NOT NULL CHECK (length(benchmark) <= 400),
+            rejected TEXT NOT NULL CHECK (length(rejected) <= 600),
+            regression_tests TEXT NOT NULL CHECK (length(regression_tests) <= 400),
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )""",
+        f"""CREATE TABLE improvement_proposals (
+            proposal_id TEXT PRIMARY KEY CHECK (length(proposal_id) BETWEEN 4 AND 64),
+            title TEXT NOT NULL CHECK (length(title) BETWEEN 3 AND 200),
+            area TEXT NOT NULL CHECK (length(area) BETWEEN 1 AND 80),
+            signal TEXT NOT NULL CHECK (length(signal) BETWEEN 1 AND 40),
+            status TEXT NOT NULL CHECK (status IN {_in(PROPOSAL_STATES)}),
+            security_critical INTEGER NOT NULL CHECK (security_critical IN (0,1)),
+            detail TEXT NOT NULL CHECK (length(detail) <= 20000),
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )""",
+        """CREATE TABLE improvement_signals (
+            signal_key TEXT PRIMARY KEY CHECK (length(signal_key) BETWEEN 3 AND 160),
+            count INTEGER NOT NULL CHECK (count >= 1),
+            first_at TEXT NOT NULL,
+            last_at TEXT NOT NULL
+        ) WITHOUT ROWID""",
+    ),
+)
+
+MIGRATIONS: tuple[Migration, ...] = (V1, V2, V3, V4, V5, V6, V7, V8, V9, V10)
 CURRENT_VERSION = MIGRATIONS[-1].version
 
 assert [m.version for m in MIGRATIONS] == list(range(1, len(MIGRATIONS) + 1))

@@ -481,29 +481,134 @@ def _health(runtime: DesktopRuntime) -> SystemHealthItem:
 # ------------------------------------------------------------------ chat
 
 
+_COMMAND_LABEL = {
+    "remember": "Memory saved",
+    "summary": "Memory summary",
+    "recall": "Memory recalled",
+    "forget": "Memory forgotten",
+    "why": "Memory explained",
+    "temporary": "Temporary conversation changed",
+}
+
+
+def _owner_command(
+    runtime: DesktopRuntime, message: str, language: str, ref: str
+) -> str | None:
+    commands = getattr(runtime, "memory_commands", None)
+    if commands is not None:
+        found = commands.handle(message, language, conversation_ref=ref)
+        if found is not None:
+            # Readable History: one coherent entry, never the content.
+            runtime.activity.add(
+                "memory", _COMMAND_LABEL.get(found.kind, "Memory"), "completed"
+            )
+            return str(found.reply)
+    improvements = getattr(runtime, "improvement_commands", None)
+    if improvements is not None:
+        proposal = improvements.handle(message, language)
+        if proposal is not None:
+            runtime.activity.add(
+                "improvement", "Improvement proposal opened", "completed"
+            )
+            return str(proposal.reply)
+    return None
+
+
+def _personalization(runtime: DesktopRuntime, message: str) -> Any:
+    builder = getattr(runtime, "personalizer", None)
+    if builder is None:
+        return None
+    try:
+        return builder.build(message)
+    except Exception:  # memory must never break a conversation
+        return None
+
+
+def _voice_personal(
+    runtime: DesktopRuntime, message: str, history: str
+) -> tuple[str | None, bool]:
+    builder = getattr(runtime, "personalizer", None)
+    if builder is None:
+        return None, False
+    try:
+        built = builder.build(message, history=history)
+    except Exception:
+        return None, False
+    return built.text, built.personal
+
+
+def _learn(runtime: DesktopRuntime, message: str, ref: str) -> None:
+    """After a successful turn: learn from the OWNER's words only (never
+    Sam's reply, documents or tool output), unless temporary."""
+
+    engine = getattr(runtime, "life_memory", None)
+    if engine is None:
+        return
+    try:
+        report = engine.observe(
+            message,
+            conversation_ref=ref,
+            temporary=runtime.owner_settings.choice("memory.temporary") == "on",
+        )
+    except Exception:
+        return
+    if report.stored or report.updated:
+        runtime.activity.add("memory", "Memory updated from conversation", "completed")
+
+
 @router.post("/chat", response_model=ChatResponse)
 def chat(
     payload: ChatRequest, runtime: DesktopRuntime = _owner_runtime
 ) -> ChatResponse:
+    execution_id = uuid4().hex
+    language = runtime.language.resolve(payload.language, payload.message)
+    # Owner Memory / self-improvement commands: trusted code, before any
+    # model, provider-independent ("remember that…", "what do you remember
+    # about me?", "forget…", "Sam, improve…").
+    handled = _owner_command(
+        runtime, payload.message, language.response_language, execution_id
+    )
+    if handled is not None:
+        return ChatResponse(
+            status="ok",
+            reply=handled,
+            reference_id=execution_id,
+            language=language.response_language,
+            direction=language.direction,
+        )
     if not runtime.agent_configured:
+        commands = getattr(runtime, "memory_commands", None)
+        recall = (
+            commands.recall_from_memory(payload.message, language.response_language)
+            if commands
+            else None
+        )
+        if recall is not None:
+            return ChatResponse(
+                status="ok", reply=recall.reply, reference_id=execution_id,
+                language=language.response_language, direction=language.direction,
+            )  # fmt: skip
         runtime.activity.add("chat", "Sam request", "not configured")
         return ChatResponse(
             status="not_configured",
             reason_code="not_configured",
             message="Sam's language model isn't configured.",
         )
-    execution_id = uuid4().hex
-    language = runtime.language.resolve(payload.language, payload.message)
     # Knowledge grounding (PermissionEngine READ KNOWLEDGE inside retrieve):
     # only a few relevant passages, framed as untrusted reference data.
     grounding = ground_for(runtime, payload.message)
+    # Personal Life Memory: a SMALL owner-context block for this turn only.
+    personal = _personalization(runtime, payload.message)
+    context = [
+        part
+        for part in (personal.text if personal else None, grounding.context)
+        if part
+    ]
     extra: dict[str, Any] = (
-        {"context": [grounding.context]}
-        if grounding.context and accepts_context(runtime.agent)
-        else {}
+        {"context": context} if context and accepts_context(runtime.agent) else {}
     )
     privacy = _PRIVACY[payload.privacy]
-    if grounding.context:
+    if grounding.context or (personal is not None and personal.personal):
         privacy = max(privacy, PrivacyClass.PERSONAL)
     try:
         with privacy_scope(privacy):
@@ -558,6 +663,7 @@ def chat(
             )
     runtime.language.commit(language)
     runtime.activity.add("chat", "Sam request", "completed")
+    _learn(runtime, payload.message, execution_id)
     app_commands = getattr(runtime, "app_commands", None)
     pending = app_commands.take_confirmation(execution_id) if app_commands else None
     if pending is not None:
@@ -1132,6 +1238,11 @@ def voice_utterance(
             context_generation,
             grounder=lambda question: ground_for(runtime, question),
             style=VOICE_STYLE,
+            commands=lambda text, lang: _owner_command(
+                runtime, text, lang, stream_id or "voice"
+            ),
+            personalizer=lambda text, history: _voice_personal(runtime, text, history),
+            learner=lambda text: _learn(runtime, text, "voice"),
             stream=(
                 (lambda lang: runtime.voice_streams.writer(stream_id, lang))
                 if stream_id is not None

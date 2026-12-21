@@ -9,6 +9,7 @@ import { BridgeError, type SamBridge } from "./bridge";
 import { detectLanguage, directionFor } from "../lib/language";
 import { bytesToBase64, encodeWav } from "../lib/wav";
 import type {
+  PersonalMemoryResponse,
   ImagesStatus,
   LocalAIStatus,
   LanguageStatus,
@@ -380,6 +381,23 @@ export function demoBridge(): SamBridge {
     },
     async imageData(imageId: string) {
       return { image_id: imageId, data_url: null };
+    },
+    async personalMemory() {
+      return {
+        status: "ok",
+        available: true,
+        settings: { personal_reflection: "off", temporary: "off", temporary_uses_memory: "on" },
+        summary: [],
+        items: [],
+        counts: {},
+        total: 0,
+      } satisfies PersonalMemoryResponse;
+    },
+    async personalMemoryAction() {
+      return { status: "rejected", reason_code: "demo", evidence: [], links: [], report: {} };
+    },
+    async improvement() {
+      return { status: "ok", capabilities: [], proposals: [], lessons: [] };
     },
     async localAI() {
       return { ...demoLocal };

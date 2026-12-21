@@ -1,3 +1,5 @@
+import type { ViewId } from "./viewIds";
+import { SelfImprovementPanel } from "../components/SelfImprovementPanel";
 import type { Capability } from "../bridge/types";
 import { Notice, SectionHeader, StatusPill, type Tone } from "../components/primitives";
 import { BUILD_INFO } from "../build";
@@ -49,7 +51,7 @@ function capabilityPill(value: string | undefined, t: (k: "settings.configured" 
   return <StatusPill tone={on ? "ok" : "muted"} label={on ? t("settings.configured") : t("settings.notConfigured")} />;
 }
 
-export function SettingsView() {
+export function SettingsView({ onNavigate }: { onNavigate?: (view: ViewId) => void } = {}) {
   const { status, connection, prefs, updatePrefs, refreshStatus, identity, refreshIdentity, bridge, t } = useSam();
   const [dialog, setDialog] = useState<null | "setup" | "enroll" | "reEnroll" | "remove" | "guest">(null);
   const rows: [string, Capability | undefined, string][] = [
@@ -231,6 +233,21 @@ export function SettingsView() {
       {dialog === "guest" ? (
         <GuestDialog onClose={() => setDialog(null)} onDone={() => void refreshIdentity()} />
       ) : null}
+
+      <section className="glass panel" aria-labelledby="mem-settings-h">
+        <h3 id="mem-settings-h">Memory &amp; Personalization</h3>
+        <p className="muted">
+          What Sam has learned about you, Personal Reflection Memory and Temporary conversation. Everything stays on this
+          Mac and you can correct or delete any of it.
+        </p>
+        {onNavigate ? (
+          <NeonButton variant="quiet" onClick={() => onNavigate("memory")}>
+            Open Memory &amp; Personalization
+          </NeonButton>
+        ) : null}
+      </section>
+
+      <SelfImprovementPanel />
 
       <section className="glass panel" aria-labelledby="cap-h">
         <h3 id="cap-h">Capabilities</h3>

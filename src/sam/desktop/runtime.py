@@ -27,7 +27,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from threading import RLock
-from typing import cast
+from typing import Any, cast
 
 from sam.agent.core import AgentCore
 from sam.apps.service import AppControl
@@ -351,6 +351,7 @@ class DesktopRuntime:
             store=repos.memory,
             working_store=InMemoryWorkingMemoryStore(),
         )
+        self._compose_life_memory(durable, repos.memory, clock)
         self.activity = ActivityLog()
         self._step_up_failures: dict[str, tuple[int, datetime]] = {}
         self.language = LanguagePolicy(
@@ -466,6 +467,59 @@ class DesktopRuntime:
         if settings.app_control_enabled:
             self._compose_app_control()
         self.startup.done(StartupPhase.SECURITY_BOUNDARY_INIT)
+
+    def _compose_life_memory(
+        self, durable: Any, legacy: MemoryStore, clock: Callable[[], datetime]
+    ) -> None:
+        """Personal Life Memory, Engineering Lessons and the
+        SelfImprovementEngine: Sam-owned, local SQLite (the app database, so
+        backups include them), the same for every model provider."""
+
+        from sam.improvement.commands import ImprovementCommands
+        from sam.improvement.engine import SelfImprovementEngine, seed_lessons
+        from sam.lifememory.commands import MemoryCommands
+        from sam.lifememory.context import PersonalizationContextBuilder
+        from sam.lifememory.engine import LifeMemoryEngine
+        from sam.lifememory.store import LifeMemoryStore
+        from sam.storage.database import Database
+        from sam.storage.migrations import migrate
+
+        if durable is not None:
+            db = durable.db
+        else:
+            db = Database(":memory:")
+            migrate(db)
+        choice = self.owner_settings.choice
+        self.life_memory = LifeMemoryEngine(
+            LifeMemoryStore(db),
+            reflection_enabled=lambda: choice("memory.personal_reflection") == "on",
+            clock=clock,
+        )
+        temporary = lambda: choice("memory.temporary") == "on"  # noqa: E731
+        self.personalizer = PersonalizationContextBuilder(
+            self.life_memory,
+            temporary=temporary,
+            temporary_uses_memory=lambda: (
+                choice("memory.temporary_uses_memory") != "off"
+            ),
+        )
+        self.memory_commands = MemoryCommands(
+            self.life_memory,
+            temporary=temporary,
+            set_temporary=lambda on: self.owner_settings.set_choice(
+                "memory.temporary", "on" if on else "off"
+            ),
+        )
+        self.improvement = SelfImprovementEngine(db, clock=clock)
+        seed_lessons(self.improvement)
+        from sam.desktop.capabilities import capability_catalog
+
+        self.capabilities = capability_catalog(self)
+        self.improvement_commands = ImprovementCommands(
+            self.improvement, self.capabilities
+        )
+        _import_legacy_memories(self.life_memory, legacy)
+        self.life_memory.consolidate()
 
     def _compose_app_control(self) -> None:
         """Owner-approved app control: APPLICATION grants come only from the
@@ -1371,3 +1425,22 @@ __all__ = [
     "gemini_speech_from_settings",
     "openrouter_speech_from_settings",
 ]
+
+
+def _import_legacy_memories(engine: Any, legacy: MemoryStore) -> None:
+    """One-time: records from the Phase-4 Memory store become owner entries
+    (they were only ever created by the owner). Idempotent: runs only while
+    Personal Life Memory is empty."""
+
+    from sam.lifememory.models import Domain
+
+    records = list(getattr(legacy, "_memories", {}).values())
+    if not records or engine.store.count():
+        return
+    for record in records:
+        try:
+            domain = Domain.PROJECT if record.project_id else Domain.PERSONAL_CONTEXT
+            scope = f"project:{record.project_id}" if record.project_id else "global"
+            engine.add_manual(record.content[:1000], domain, scope)
+        except (ValueError, AttributeError):
+            continue

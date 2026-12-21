@@ -116,7 +116,7 @@ function Shell() {
           {view === "home" ? (
             <HomeView onNavigate={setView} />
           ) : (
-            <div className="page">{pageFor(view)}</div>
+            <div className="page">{pageFor(view, setView)}</div>
           )}
         </main>
       </div>
@@ -124,7 +124,7 @@ function Shell() {
   );
 }
 
-function pageFor(view: ViewId): ReactNode {
+function pageFor(view: ViewId, setView: (view: ViewId) => void): ReactNode {
   switch (view) {
     case "create":
       return <CreateView />;
@@ -147,7 +147,7 @@ function pageFor(view: ViewId): ReactNode {
     case "activity":
       return <ActivityView />;
     case "settings":
-      return <SettingsView />;
+      return <SettingsView onNavigate={setView} />;
     default:
       return null;
   }

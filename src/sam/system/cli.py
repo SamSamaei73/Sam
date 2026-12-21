@@ -94,6 +94,20 @@ def main(argv: Sequence[str] | None = None, settings: Settings | None = None) ->
     commands.add_parser("secret-status")
     activation = commands.add_parser("voice-activation")
     activation.add_argument("state", choices=("on", "off", "status"))
+    # SelfImprovementEngine: the trusted development-workflow side (owner /
+    # development tooling only; no model and no UI route can advance a step).
+    commands.add_parser("improvement-list")
+    advance = commands.add_parser("improvement-advance")
+    advance.add_argument("proposal_id")
+    advance.add_argument("--evidence", default="{}")
+    review = commands.add_parser("improvement-review")
+    review.add_argument("proposal_id")
+    review.add_argument("decision", choices=("approve", "reject"))
+    lesson = commands.add_parser("lesson-add")
+    for field in ("--area", "--issue", "--root-cause", "--fix"):
+        lesson.add_argument(field, required=True)
+    for field in ("--benchmark", "--rejected", "--tests"):
+        lesson.add_argument(field, default="")
     args = parser.parse_args(argv)
     settings = settings or Settings()
     try:
@@ -103,8 +117,64 @@ def main(argv: Sequence[str] | None = None, settings: Settings | None = None) ->
         return 2
 
 
+def _improvement(args: argparse.Namespace, settings: Settings) -> int:
+    from sam.improvement.engine import SelfImprovementEngine, WorkflowError
+
+    db = _open(settings)
+    try:
+        engine = SelfImprovementEngine(db)
+        if args.command == "improvement-list":
+            _print(
+                {
+                    "proposals": [
+                        {
+                            "proposal_id": p.proposal_id,
+                            "title": p.title,
+                            "status": p.status,
+                            "security_critical": p.security_critical,
+                        }
+                        for p in engine.proposals()
+                    ]
+                }
+            )
+            return 0
+        if args.command == "lesson-add":
+            added = engine.add_lesson(
+                args.area,
+                args.issue,
+                args.root_cause,
+                args.fix,
+                benchmark=args.benchmark,
+                rejected=args.rejected,
+                regression_tests=args.tests,
+            )
+            _print({"status": "ok", "lesson_id": added.lesson_id})
+            return 0
+        try:
+            if args.command == "improvement-review":
+                result = engine.owner_security_review(
+                    args.proposal_id, args.decision == "approve"
+                )
+            else:
+                evidence = json.loads(args.evidence)
+                if not isinstance(evidence, dict):
+                    raise WorkflowError("evidence_must_be_an_object")
+                result = engine.advance(args.proposal_id, evidence)
+        except (WorkflowError, json.JSONDecodeError) as error:
+            _print({"status": "rejected", "reason_code": str(error)[:60]})
+            return 1
+        _print(
+            {"status": "ok", "proposal_id": result.proposal_id, "state": result.status}
+        )
+        return 0
+    finally:
+        db.close()
+
+
 def _run(args: argparse.Namespace, settings: Settings) -> int:
     data_dir = data_dir_for(settings)
+    if args.command.startswith(("improvement-", "lesson-")):
+        return _improvement(args, settings)
     if args.command == "voice-activation":
         # Trusted local configuration by the owner (like secret-set): the
         # hands-free wake word. It grants no permission.

@@ -1288,3 +1288,113 @@ export interface AppActionResponse extends OperationResult {
   app_name: string | null;
   confirmation_id: string | null;
 }
+
+// ------------------------------------------------ Personal Life Memory
+
+export type LifeDomain =
+  | "preference"
+  | "personal_context"
+  | "life_event"
+  | "relationship"
+  | "goal"
+  | "project"
+  | "work"
+  | "reflection"
+  | "routine"
+  | "decision";
+
+export interface LifeMemoryItem {
+  memory_id: string;
+  domain: LifeDomain;
+  kind: string;
+  kind_label: string;
+  layer: string;
+  content: string;
+  scope: string;
+  temporal: "current" | "historical" | "temporary" | "superseded";
+  importance: "high" | "medium" | "low";
+  confidence: number;
+  evidence_count: number;
+  pinned: boolean;
+  status: "active" | "candidate" | "archived";
+  sensitive: boolean;
+  source: string;
+  created_at: string;
+  last_seen_at: string;
+  valid_until?: string | null;
+  superseded_by?: string | null;
+}
+
+export interface PersonalMemorySettings {
+  personal_reflection?: "on" | "off";
+  temporary?: "on" | "off";
+  temporary_uses_memory?: "on" | "off";
+}
+
+export interface PersonalMemoryResponse {
+  status: string;
+  available: boolean;
+  settings: PersonalMemorySettings;
+  summary: { key: string; items: LifeMemoryItem[] }[];
+  items: LifeMemoryItem[];
+  counts: Record<string, number>;
+  total: number;
+}
+
+export type PersonalMemoryActionName =
+  | "edit"
+  | "delete"
+  | "pin"
+  | "unpin"
+  | "outdated"
+  | "restore"
+  | "scope"
+  | "domain"
+  | "add"
+  | "why"
+  | "consolidate"
+  | "setting"
+  | "forget_all";
+
+export interface PersonalMemoryActionRequest {
+  action: PersonalMemoryActionName;
+  memoryId?: string;
+  content?: string;
+  scope?: string;
+  domain?: LifeDomain;
+  key?: "memory.personal_reflection" | "memory.temporary" | "memory.temporary_uses_memory";
+  value?: "on" | "off";
+  confirm?: boolean;
+}
+
+export interface PersonalMemoryActionResponse {
+  status: string;
+  reason_code?: string | null;
+  item?: LifeMemoryItem | null;
+  evidence: { observed_at: string; source: string; excerpt?: string | null }[];
+  links: string[];
+  report: Record<string, number>;
+}
+
+export interface SamCapability {
+  key: string;
+  name: string;
+  area: string;
+  state: "available" | "partial" | "needs_configuration" | "unavailable";
+  detail: string;
+}
+
+export interface ImprovementResponse {
+  status: string;
+  capabilities: SamCapability[];
+  proposals: {
+    proposal_id: string;
+    title: string;
+    area: string;
+    signal: string;
+    status: string;
+    security_critical: boolean;
+    updated_at: string;
+  }[];
+  lessons: { lesson_id: string; area: string; issue: string; root_cause: string; fix: string; regression_tests: string }[];
+}

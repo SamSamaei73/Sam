@@ -91,6 +91,9 @@ const COMMANDS: &[&str] = &[
     "sam_images_generate",
     "sam_images_action",
     "sam_images_data",
+    "sam_memory_personal",
+    "sam_memory_personal_action",
+    "sam_improvement",
     "sam_apps_os_settings",
 ];
 

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-sam-memory-personal-action"
+description = "Enables the sam_memory_personal_action command without any pre-configured scope."
+commands.allow = ["sam_memory_personal_action"]
+
+[[permission]]
+identifier = "deny-sam-memory-personal-action"
+description = "Denies the sam_memory_personal_action command without any pre-configured scope."
+commands.deny = ["sam_memory_personal_action"]

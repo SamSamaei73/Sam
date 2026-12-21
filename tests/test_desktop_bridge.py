@@ -348,11 +348,20 @@ def test_decide_unknown_and_already_decided() -> None:
 # ------------------------------------------------------------------ memory
 
 
-def test_memory_surface_is_read_only() -> None:
+def test_memory_surface_is_closed_and_owner_controlled() -> None:
+    """Phase-4 Memory search stays read-only; Personal Life Memory adds
+    exactly one listing route and one closed-action route for the OWNER's UI
+    (the model has no route). Nothing else may appear."""
+
     bridge = Bridge()
     routes = route_set(bridge, "memory")
-    assert routes == {("POST", "/desktop/v1/memory/search")}
+    assert routes == {
+        ("POST", "/desktop/v1/memory/search"),
+        ("POST", "/desktop/v1/memory/personal"),
+        ("POST", "/desktop/v1/memory/personal/action"),
+    }
     assert bridge.post("/memory/search", {"text": "x"}).json()["status"] == "ok"
+    assert bridge.post("/memory/personal/action", {"action": "sql"}).status_code == 422
 
 
 # ------------------------------------------------------------------- tools
@@ -676,6 +685,10 @@ def test_router_has_only_the_documented_routes() -> None:
             ("POST", "/desktop/v1/images/generate"),
             ("POST", "/desktop/v1/images/action"),
             ("POST", "/desktop/v1/images/data"),
+            # Personal Life Memory and self-improvement (owner only)
+            ("POST", "/desktop/v1/memory/personal"),
+            ("POST", "/desktop/v1/memory/personal/action"),
+            ("POST", "/desktop/v1/improvement"),
             # Phase 12: owner voice identity and Guest Mode
             ("GET", "/desktop/v1/voice/identity"),
             ("POST", "/desktop/v1/voice/identity/enroll/begin"),

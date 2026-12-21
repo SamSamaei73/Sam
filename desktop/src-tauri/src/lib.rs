@@ -575,6 +575,75 @@ async fn sam_images_data(state: State<'_, AppState>, image_id: String) -> Comman
     run_async(&state, Route::ImagesData, Some(json!({ "image_id": image_id }))).await
 }
 
+/// Owner: Memory & Personalization (search text optional).
+#[tauri::command]
+async fn sam_memory_personal(
+    state: State<'_, AppState>,
+    query: Option<String>,
+    include_archived: Option<bool>,
+) -> CommandResult {
+    if let Some(value) = query.as_deref() {
+        invalid(validate::text(value, 300))?;
+    }
+    run_async(
+        &state,
+        Route::MemoryPersonal,
+        Some(json!({ "query": query, "include_archived": include_archived.unwrap_or(true) })),
+    )
+    .await
+}
+
+/// Owner: one Memory action (edit, delete, pin, outdated, scope, …). The
+/// backend accepts only its fixed list; the model has no route to this.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn sam_memory_personal_action(
+    state: State<'_, AppState>,
+    action: String,
+    memory_id: Option<String>,
+    content: Option<String>,
+    applies_to: Option<String>,
+    domain: Option<String>,
+    key: Option<String>,
+    value: Option<String>,
+    confirm: Option<bool>,
+) -> CommandResult {
+    invalid(validate::text(&action, 20))?;
+    invalid(validate::optional_id(memory_id.as_deref()))?;
+    for (field, limit) in [
+        (&content, 1000),
+        (&applies_to, 80),
+        (&domain, 30),
+        (&key, 60),
+        (&value, 8),
+    ] {
+        if let Some(text) = field.as_deref() {
+            invalid(validate::text(text, limit))?;
+        }
+    }
+    let mut body = json!({ "action": action, "confirm": confirm.unwrap_or(false) });
+    for (name, field) in [
+        ("memory_id", memory_id),
+        ("content", content),
+        // The project a memory applies to (global / project:<name>).
+        ("scope", applies_to),
+        ("domain", domain),
+        ("key", key),
+        ("value", value),
+    ] {
+        if let Some(text) = field {
+            body[name] = json!(text);
+        }
+    }
+    run_async(&state, Route::MemoryPersonalAction, Some(body)).await
+}
+
+/// Owner: Sam's capability catalog, improvement proposals and lessons.
+#[tauri::command]
+async fn sam_improvement(state: State<'_, AppState>) -> CommandResult {
+    run_async(&state, Route::Improvement, Some(json!({}))).await
+}
+
 /// Add (with a folder path) or remove (without) a named place.
 #[tauri::command]
 async fn sam_apps_place(
@@ -1781,6 +1850,9 @@ pub fn run_app() {
             sam_images_generate,
             sam_images_action,
             sam_images_data,
+            sam_memory_personal,
+            sam_memory_personal_action,
+            sam_improvement,
             sam_apps_os_settings,
         ])
         .build(tauri::generate_context!())

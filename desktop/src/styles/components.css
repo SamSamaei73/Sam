@@ -1137,3 +1137,22 @@
 .create-item { display: grid; gap: 6px; }
 .create-item img, .create-placeholder { width: 100%; height: auto; aspect-ratio: 1; object-fit: cover; border-radius: 12px; background: rgba(255, 255, 255, 0.05); }
 .create-prompt { margin: 0; overflow-wrap: anywhere; }
+
+/* Memory & Personalization */
+.memory-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 16px 0; }
+.memory-tab {
+  border: 1px solid var(--line, rgba(255,255,255,0.12)); background: transparent; color: inherit;
+  border-radius: 999px; padding: 6px 12px; cursor: pointer; font: inherit; font-size: 0.85rem;
+}
+.memory-tab.active { background: rgba(120, 170, 255, 0.16); border-color: rgba(120, 170, 255, 0.5); }
+.memory-tab:focus-visible { outline: 2px solid rgba(120, 170, 255, 0.8); outline-offset: 2px; }
+.memory-toggle { display: flex; gap: 10px; align-items: flex-start; margin: 10px 0; }
+.memory-toggle input { margin-top: 4px; }
+.memory-card .memory-actions { margin-top: 10px; gap: 6px; }
+.memory-card .memory-actions .neon-button { padding: 4px 10px; font-size: 0.8rem; }
+.memory-why { margin-top: 10px; padding: 10px; border-radius: 10px; background: rgba(255,255,255,0.04); }
+.memory-why ul { margin: 6px 0 0; padding-inline-start: 18px; }
+.memory-summary-section h4 { margin: 12px 0 4px; }
+.memory-summary-section ul { margin: 0; padding-inline-start: 18px; }
+.capability-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.capability-list li { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }

@@ -21,6 +21,7 @@ from sam.desktop.identity_api import router as desktop_identity_router
 from sam.desktop.images_api import router as desktop_images_router
 from sam.desktop.knowledge_api import router as desktop_knowledge_router
 from sam.desktop.language_api import router as desktop_language_router
+from sam.desktop.life_api import router as desktop_life_router
 from sam.desktop.local_ai_api import router as desktop_local_ai_router
 from sam.desktop.models_api import router as desktop_models_router
 from sam.desktop.proactive_api import router as desktop_proactive_router
@@ -194,6 +195,7 @@ def create_app(
     application.include_router(desktop_local_ai_router)
     application.include_router(desktop_apps_router)
     application.include_router(desktop_images_router)
+    application.include_router(desktop_life_router)
     application.include_router(desktop_professional_router)
     application.include_router(desktop_proactive_router)
     application.include_router(desktop_career_router)

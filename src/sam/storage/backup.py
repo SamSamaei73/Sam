@@ -354,8 +354,16 @@ def _load_domains() -> tuple[Callable[[Database], object], ...]:
     from sam.storage.proactive import SQLiteProactiveRepository
     from sam.storage.professional import SQLiteProfessionalRepository
 
+    def life_memory(db: Database) -> object:
+        # Personal Life Memory + its provenance must load (closed enums).
+        from sam.lifememory.store import LifeMemoryStore
+
+        store = LifeMemoryStore(db)
+        return [store.evidence(m.memory_id, 1) for m in store.all()]
+
     return (
         SQLiteMemoryStore,
+        life_memory,
         SQLiteKnowledgeStore,
         SQLiteProfessionalRepository,
         SQLiteCareerRepository,

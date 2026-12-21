@@ -66,6 +66,11 @@ src = ["src", "tests"]
 select = ["E", "F", "I", "UP", "B"]
 
 [tool.ruff.lint.per-file-ignores]
+"src/sam/lifememory/*.py" = ["E501"]
+"tests/test_lifememory.py" = ["E501"]
+"tests/test_improvement.py" = ["E501"]
+"src/sam/improvement/*.py" = ["E501"]
+"src/sam/desktop/capabilities.py" = ["E501"]
 # CDI intent / message / ctypes signature tables read best one row per line.
 "src/sam/cdi/*.py" = ["E501"]
 "tests/test_cdi.py" = ["E501"]

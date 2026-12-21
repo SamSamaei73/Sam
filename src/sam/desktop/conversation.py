@@ -8,6 +8,7 @@ is stored.
 
 from __future__ import annotations
 
+import contextlib
 import inspect
 import secrets
 import weakref
@@ -276,8 +277,17 @@ class ContextualVoiceAgent:
         style: str | None = None,
         stream: Callable[[str], StreamWriter | None] | None = None,
         language_guard: Callable[[str, str | None], bool] | None = None,
+        commands: Callable[[str, str], str | None] | None = None,
+        personalizer: Callable[[str, str], tuple[str | None, bool]] | None = None,
+        learner: Callable[[str], None] | None = None,
     ) -> None:
         self._agent = agent
+        # Personal Life Memory (trusted): owner memory commands answered
+        # without a model, a small owner-context block, and learning from
+        # the owner's own words after a successful turn.
+        self._commands = commands
+        self._personalizer = personalizer
+        self._learner = learner
         # True when a reply breaks the active language policy (trusted); gets
         # the reply and the policy's decided response language.
         self._language_guard = language_guard
@@ -307,10 +317,38 @@ class ContextualVoiceAgent:
             )
             # Trusted context only: the fixed voice style policy and, when
             # relevant, Knowledge passages retrieved under PermissionEngine.
+            command = (
+                self._commands(request.message, response_language or "en")
+                if self._commands
+                else None
+            )
+            if command is not None:
+                writer = (
+                    self._stream(response_language or "en") if self._stream else None
+                )
+                if writer is not None:
+                    writer.complete(command)
+                    self.streamed = True
+                self.conversation_id = self._store.complete(
+                    self._principal, turn, request.message, command
+                )
+                return AgentResponse(message=command, execution_id=execution_id)
             grounding = self._grounder(request.message) if self._grounder else None
+            history_text = (
+                " ".join(m.content for m in turn.history[-4:]) if turn.history else ""
+            )
+            personal_text, personal_flag = (
+                self._personalizer(request.message, history_text)
+                if self._personalizer
+                else (None, False)
+            )
             context = [
                 part
-                for part in (self._style, grounding.context if grounding else None)
+                for part in (
+                    self._style,
+                    personal_text,
+                    grounding.context if grounding else None,
+                )
                 if part
             ]
             extra: dict[str, Any] = (
@@ -319,7 +357,11 @@ class ContextualVoiceAgent:
             if turn.history:
                 extra["history"] = turn.history
             writer = self._stream(response_language or "en") if self._stream else None
-            privacy = PrivacyClass.PERSONAL if grounding and grounding.context else None
+            privacy = (
+                PrivacyClass.PERSONAL
+                if (grounding and grounding.context) or personal_flag
+                else None
+            )
             with ExitStack() as scopes:
                 if privacy is not None:
                     scopes.enter_context(privacy_scope(privacy))
@@ -372,6 +414,9 @@ class ContextualVoiceAgent:
                 request.message,
                 response.message,
             )
+            if self._learner is not None:
+                with contextlib.suppress(Exception):
+                    self._learner(request.message)
             return response
         except (ConversationEnded, ConversationBusy) as error:
             self.error_code = error.error_code

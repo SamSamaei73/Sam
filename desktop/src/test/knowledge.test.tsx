@@ -133,38 +133,3 @@ describe("Knowledge Library", () => {
     await waitFor(() => expect(bridge.libraryFocus).toHaveBeenCalledWith(["r1"]));
   });
 });
-
-describe("Memory", () => {
-  it("is read-only and distinct from Knowledge", async () => {
-    renderApp(mockBridge());
-    await goto("Memory");
-    expect(await screen.findByText("Nothing remembered yet")).toBeInTheDocument();
-    expect(screen.getByText(/separate from Knowledge/i)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /add|save|edit|delete|remove/i })).toBeNull();
-  });
-
-  it("renders memory content as inert text", async () => {
-    renderApp(
-      mockBridge({
-        memorySearch: vi.fn(async () => ({
-          ...ok,
-          items: [
-            {
-              memory_id: "m1",
-              memory_type: "preference",
-              content: "<img src=x onerror=alert(1)>likes tea",
-              source: "user_stated",
-              confidence: "high",
-              created_at: "2026-01-01T00:00:00Z",
-              tags: [],
-            },
-          ],
-          working: [],
-        })),
-      }),
-    );
-    await goto("Memory");
-    expect(await screen.findByText(/<img src=x onerror=alert\(1\)>likes tea/)).toBeInTheDocument();
-    expect(document.querySelector("img")).toBeNull();
-  });
-});

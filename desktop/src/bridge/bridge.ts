@@ -1,4 +1,8 @@
 import type {
+  ImprovementResponse,
+  PersonalMemoryActionRequest,
+  PersonalMemoryActionResponse,
+  PersonalMemoryResponse,
   ImageAction,
   ImageData,
   ImageResolution,
@@ -156,6 +160,11 @@ export interface SamBridge {
   generateImage(prompt: string, resolution?: ImageResolution, regenerateOf?: string): Promise<ImagesStatus>;
   imageAction(action: ImageAction, imageId?: string): Promise<ImagesStatus>;
   imageData(imageId: string): Promise<ImageData>;
+  /** Memory & Personalization (owner only; the model has no such route). */
+  personalMemory(query?: string, includeArchived?: boolean): Promise<PersonalMemoryResponse>;
+  personalMemoryAction(request: PersonalMemoryActionRequest): Promise<PersonalMemoryActionResponse>;
+  /** Sam's capability catalog, improvement proposals and engineering lessons. */
+  improvement(): Promise<ImprovementResponse>;
   setLanguageSettings(defaultLanguage: LanguageDefault, extraOnRequest: boolean): Promise<LanguageStatus>;
   playSamSpeech(speechId: string): Promise<SpeechPlaybackResponse>;
   stopSamSpeech(speechId: string): Promise<void>;

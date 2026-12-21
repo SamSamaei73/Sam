@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import type { ImageItem, ImageResolution, ImagesStatus } from "../bridge/types";
 import { useSam } from "../state";
+import { Loader } from "../components/Loader";
+import { Notice } from "../components/primitives";
 
 const RESOLUTIONS: ImageResolution[] = ["1024x1024", "768x768", "1024x768", "768x1024", "512x512"];
 const RUNTIME_LABEL: Record<ImagesStatus["runtime"], string> = {
@@ -55,8 +57,14 @@ export function CreateView() {
     return (
       <section className="glass panel" aria-labelledby="create-h">
         <h2 id="create-h">Create → Image</h2>
-        <p className="muted" role="status">{note ?? "Loading…"}</p>
-        {note ? <button type="button" className="btn small" onClick={() => void load()}>Try again</button> : null}
+        {note ? (
+          <>
+            <Notice tone="danger">{note}</Notice>
+            <button type="button" className="btn small" onClick={() => void load()}>Try again</button>
+          </>
+        ) : (
+          <Loader />
+        )}
       </section>
     );
   }

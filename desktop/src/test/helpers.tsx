@@ -3,6 +3,9 @@ import { vi } from "vitest";
 import { App } from "../App";
 import type { SamBridge } from "../bridge/bridge";
 import type {
+  ImprovementResponse,
+  LifeMemoryItem,
+  PersonalMemoryResponse,
   AppsStatus,
   ImagesStatus,
   LocalAIStatus,
@@ -249,6 +252,74 @@ export const appsFixture: AppsStatus = {
   os_permissions: { accessibility: "required", screen_recording: "required", automation: "asked_on_first_use", full_disk_access: "not_requested" },
 };
 
+export function lifeItem(overrides: Partial<LifeMemoryItem> = {}): LifeMemoryItem {
+  return {
+    memory_id: "mem-00000000000000a1",
+    domain: "preference",
+    kind: "owner_preference",
+    kind_label: "Your preference",
+    layer: "semantic",
+    content: "I prefer concise implementation reports.",
+    scope: "global",
+    temporal: "current",
+    importance: "high",
+    confidence: 1,
+    evidence_count: 2,
+    pinned: false,
+    status: "active",
+    sensitive: false,
+    source: "owner_explicit",
+    created_at: "2026-12-21T09:00:00+00:00",
+    last_seen_at: "2026-12-21T10:00:00+00:00",
+    valid_until: null,
+    superseded_by: null,
+    ...overrides,
+  };
+}
+
+export function personalMemoryFixture(items: LifeMemoryItem[] = [lifeItem()]): PersonalMemoryResponse {
+  return {
+    status: "ok",
+    available: true,
+    settings: { personal_reflection: "off", temporary: "off", temporary_uses_memory: "on" },
+    summary: items.length ? [{ key: "preferences", items: items.slice(0, 3) }] : [],
+    items,
+    counts: { preference: items.length },
+    total: items.length,
+  };
+}
+
+export function improvementFixture(): ImprovementResponse {
+  return {
+    status: "ok",
+    capabilities: [
+      { key: "memory", name: "Personal memory", area: "memory", state: "available", detail: "Learns and recalls owner context locally." },
+      { key: "web_research", name: "Web research", area: "research", state: "unavailable", detail: "Sam doesn't browse the web yet." },
+    ],
+    proposals: [
+      {
+        proposal_id: "imp-000000000001",
+        title: "Improve your Persian voice",
+        area: "voice",
+        signal: "owner_request",
+        status: "proposed",
+        security_critical: false,
+        updated_at: "2026-12-21T10:00:00+00:00",
+      },
+    ],
+    lessons: [
+      {
+        lesson_id: "les-bridge-post-body",
+        area: "desktop-bridge",
+        issue: "A desktop view stayed on 'Loading…'.",
+        root_cause: "No JSON body to a POST route.",
+        fix: "Send an empty JSON object.",
+        regression_tests: "config_tests",
+      },
+    ],
+  };
+}
+
 export const imagesFixture: ImagesStatus = {
   available: true,
   on_device: true,
@@ -376,6 +447,9 @@ export function mockBridge(overrides: Partial<SamBridge> = {}): MockBridge {
     generateImage: vi.fn(async () => ({ ...imagesFixture, job: "running" as const, job_image_id: "img-00000000000000aa", job_seconds: 0 })),
     imageAction: vi.fn(async () => imagesFixture),
     imageData: vi.fn(async (imageId: string) => ({ image_id: imageId, data_url: "data:image/png;base64,iVBORw0KGgo=" })),
+    personalMemory: vi.fn(async () => personalMemoryFixture()),
+    personalMemoryAction: vi.fn(async () => ({ status: "ok", evidence: [], links: [], report: {} })),
+    improvement: vi.fn(async () => improvementFixture()),
     installLocalAI: vi.fn(async () => localAIFixture),
     localModel: vi.fn(async () => localAIFixture),
     setLocalMode: vi.fn(async (mode: RoutingMode) => ({ ...localAIFixture, mode, on_device: mode === "local_private" || mode === "offline_only" })),

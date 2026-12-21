@@ -113,6 +113,10 @@ export const tauriBridge: SamBridge = {
     call("sam_images_generate", { prompt, resolution: resolution ?? null, regenerateOf: regenerateOf ?? null }),
   imageAction: (action, imageId) => call("sam_images_action", { action, imageId: imageId ?? null }),
   imageData: (imageId) => call("sam_images_data", { imageId }),
+  personalMemory: (query, includeArchived) => call("sam_memory_personal", { query, includeArchived }),
+  personalMemoryAction: ({ action, memoryId, content, scope, domain, key, value, confirm }) =>
+    call("sam_memory_personal_action", { action, memoryId, content, appliesTo: scope, domain, key, value, confirm }),
+  improvement: () => call("sam_improvement"),
   setLanguageSettings: (defaultLanguage, allowTemporary) =>
     call("sam_language_set", { defaultLanguage, allowTemporary }),
   playSamSpeech: (speechId) => call("sam_speech_play", { speechId }),
