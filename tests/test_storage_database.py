@@ -176,6 +176,7 @@ def test_migrations_are_explicit_ordered_and_idempotent(tmp_path: Path) -> None:
         (10, "personal_life_memory_and_self_improvement"),
         (11, "conversation_continuity"),
         (12, "web_research_setting"),
+        (13, "computer_control_request"),
     ]
     assert [m.version for m in MIGRATIONS] == list(range(1, CURRENT_VERSION + 1))
 

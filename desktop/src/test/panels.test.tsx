@@ -77,8 +77,12 @@ describe("Permissions", () => {
     // Reviewed exception: Access & Permissions → Applications edits the
     // owner's trusted per-app decisions (enforced by the PermissionEngine).
     // Nothing else on the page can create or widen a permission.
+    // Computer Control only ASKS macOS (System & App Protection Override);
+    // it never creates or widens a Sam permission.
     const apps = await screen.findByRole("heading", { name: "Applications" });
-    const outside = (els: HTMLElement[]) => els.filter((el) => !apps.closest("section")?.contains(el));
+    const control = await screen.findByRole("heading", { name: /Computer Control/ });
+    const outside = (els: HTMLElement[]) =>
+      els.filter((el) => !apps.closest("section")?.contains(el) && !control.closest("section")?.contains(el));
     expect(outside(within(main).queryAllByRole("button", { name: /grant|allow|approve|add|create|enable/i }))).toEqual([]);
     expect(outside(within(main).queryAllByRole("textbox"))).toEqual([]);
     expect(outside(within(main).queryAllByRole("checkbox"))).toEqual([]);

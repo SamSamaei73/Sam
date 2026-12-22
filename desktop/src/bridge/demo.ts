@@ -377,6 +377,20 @@ export function demoBridge(): SamBridge {
     async openOsSettings() {
       return { available: false, apps: [], places: {}, os_permissions: {} };
     },
+    async computerControl() {
+      return {
+        state: "unavailable",
+        message: "Computer control isn't available in the demo.",
+        os_version: "demo",
+        targeted_api: false,
+        full_override: null,
+        targets: [],
+        requested_at: null,
+        probe: null,
+        sam_control_on: false,
+        identity: { app_path: null, bundle_id: null, signing: "unknown", stable_signing: false, hardened_runtime: null },
+      };
+    },
     async images() {
       return { ...DEMO_IMAGES };
     },

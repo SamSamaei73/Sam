@@ -13,7 +13,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, Field
 
-from sam.apps import os_permissions
+from sam.apps import computer_control, os_permissions
 from sam.apps.access import valid_place
 from sam.apps.agent import activity_entry
 from sam.apps.catalog import BUNDLE_ID
@@ -441,6 +441,112 @@ def _spotify_test(runtime: DesktopRuntime) -> AppTestResponse:
             message="macOS permission needed: let Sam control Spotify (Automation).",
         )
     return AppTestResponse(status="needs", message="Open Spotify, then test again.")
+
+
+class ComputerControlRequest(_Request):
+    """Settings → Access & Permissions → Computer Control. ``request`` asks
+    macOS (the system shows its own prompt); nothing here grants anything.
+    ``everything`` is the advanced full override, only with ``acknowledged``."""
+
+    action: Literal["status", "request", "retry", "open_settings"]
+    targets: list[str] = Field(default_factory=list, max_length=6)
+    everything: bool = False
+    acknowledged: bool = False
+
+
+class ControlIdentity(BaseModel):
+    app_path: str | None
+    bundle_id: str | None
+    signing: str
+    stable_signing: bool
+    hardened_runtime: bool | None
+
+
+class ComputerControlStatus(BaseModel):
+    state: Literal[
+        "not_requested", "requested", "partial", "allowed", "blocked", "unavailable"
+    ]
+    message: str
+    os_version: str
+    targeted_api: bool
+    full_override: bool | None
+    targets: list[AppEntry]
+    requested_at: str | None
+    probe: str | None
+    sam_control_on: bool
+    identity: ControlIdentity
+
+
+_CONTROL_MESSAGES = {
+    "not_requested": "Sam needs to request computer-control access first.",
+    "requested": (
+        "Sam has asked macOS. In System & App Protection Override, add Sam "
+        "from Recently Requested and choose the apps it may control."
+    ),
+    "partial": "macOS lets Sam control some of its apps.",
+    "allowed": "macOS lets Sam control its apps.",
+    "blocked": (
+        "macOS allows it, but “Allow Sam to control approved applications” "
+        "is off in Sam."
+    ),
+    "unavailable": "Computer control isn't available on this system.",
+}
+
+
+def _control_status(status: computer_control.ControlStatus) -> ComputerControlStatus:
+    ident = status.identity or computer_control.identity()
+    return ComputerControlStatus(
+        state=status.state,
+        message=_CONTROL_MESSAGES[status.state],
+        os_version=status.os_version,
+        targeted_api=status.targeted_api,
+        full_override=status.full_override,
+        targets=[
+            AppEntry(
+                bundle_id=bundle,
+                name=computer_control.CONTROL_TARGETS[bundle],
+                state="allowed" if value == "allowed" else "not_allowed",
+            )
+            for bundle, value in status.targets.items()
+        ],
+        requested_at=status.requested_at,
+        probe=status.probe,
+        sam_control_on=status.sam_control_on,
+        identity=ControlIdentity(
+            app_path=ident.app_path,
+            bundle_id=ident.bundle_id,
+            signing=ident.signing,
+            stable_signing=ident.stable,
+            hardened_runtime=ident.hardened_runtime,
+        ),
+    )
+
+
+@router.post("/apps/computer-control", response_model=ComputerControlStatus)
+def apps_computer_control(
+    payload: ComputerControlRequest, runtime: DesktopRuntime = _owner_runtime
+) -> ComputerControlStatus:
+    settings = runtime.owner_settings
+    if payload.action == "open_settings":
+        computer_control.open_settings()
+        return _control_status(computer_control.status(settings))
+    if payload.action in ("request", "retry"):
+        if payload.everything and not payload.acknowledged:
+            return _control_status(computer_control.status(settings))
+        targets = tuple(
+            t for t in payload.targets if t in computer_control.CONTROL_TARGETS
+        )
+        result = computer_control.request(
+            settings, targets, everything=payload.everything
+        )
+        runtime.activity.add(
+            "apps",
+            "Asked macOS for computer control"
+            + (" of the whole Mac" if payload.everything else ""),
+            result.state.replace("_", " "),
+        )
+        return _control_status(result)
+    return _control_status(computer_control.status(settings))
 
 
 @router.post("/apps/os-settings", response_model=AppsStatus)

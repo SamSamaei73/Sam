@@ -1231,6 +1231,41 @@ export interface AppEntry {
   name: string;
   state: AppAccessChoice | "unavailable";
 }
+export type ComputerControlState =
+  | "not_requested"
+  | "requested"
+  | "partial"
+  | "allowed"
+  | "blocked"
+  | "unavailable";
+export type ComputerControlAction = "status" | "request" | "retry" | "open_settings";
+
+export interface ComputerControlStatus {
+  state: ComputerControlState;
+  message: string;
+  os_version: string;
+  targeted_api: boolean;
+  full_override: boolean | null;
+  targets: AppEntry[];
+  requested_at: string | null;
+  probe: string | null;
+  sam_control_on: boolean;
+  identity: {
+    app_path: string | null;
+    bundle_id: string | null;
+    signing: string;
+    stable_signing: boolean;
+    hardened_runtime: boolean | null;
+  };
+}
+
+export interface ComputerControlChange {
+  action: ComputerControlAction;
+  targets?: string[];
+  everything?: boolean;
+  acknowledged?: boolean;
+}
+
 export interface AppsStatus {
   available: boolean;
   apps: AppEntry[];

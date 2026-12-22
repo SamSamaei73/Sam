@@ -194,12 +194,12 @@ describe("In-app control (CDI)", () => {
     const { panel } = await openApps(bridge);
     const list = within(panel).getByRole("list", { name: "macOS permissions" });
     expect(within(list).getAllByText("ALLOWED")).toHaveLength(3);
-    expect(within(list).getByText("Accessibility")).toBeInTheDocument();
+    expect(within(list).getByText("System & App Protection Override")).toBeInTheDocument();
     expect(within(list).getByText("Screen Recording")).toBeInTheDocument();
     expect(within(list).getByText("Automation (Spotify)")).toBeInTheDocument();
     expect(within(list).getByText(/click, type and control apps you allow/)).toBeInTheDocument();
     expect(within(list).queryByRole("button", { name: "Open System Settings" })).toBeNull();
-    expect(within(list).getByRole("button", { name: "Test Accessibility" })).toBeInTheDocument();
+    expect(within(list).getByRole("button", { name: "Test System & App Protection Override" })).toBeInTheDocument();
   });
 
   it("each app card offers only the possible choices plus Test", async () => {

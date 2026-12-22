@@ -676,6 +676,31 @@ async fn sam_apps_test(state: State<'_, AppState>, target: String) -> CommandRes
     run_async(&state, Route::AppsTest, Some(json!({ "target": target }))).await
 }
 
+/// Settings → Access & Permissions → Computer Control. Asks macOS (which shows
+/// its own prompt) or reads state; it never grants anything.
+#[tauri::command]
+async fn sam_apps_computer_control(
+    state: State<'_, AppState>,
+    action: String,
+    targets: Option<Vec<String>>,
+    everything: Option<bool>,
+    acknowledged: Option<bool>,
+) -> CommandResult {
+    let targets = targets.unwrap_or_default();
+    invalid(validate::computer_control(&action, &targets))?;
+    run_async(
+        &state,
+        Route::AppsComputerControl,
+        Some(json!({
+            "action": action,
+            "targets": targets,
+            "everything": everything.unwrap_or(false),
+            "acknowledged": acknowledged.unwrap_or(false),
+        })),
+    )
+    .await
+}
+
 /// Open the matching System Settings privacy pane (Sam never changes it).
 #[tauri::command]
 async fn sam_apps_os_settings(state: State<'_, AppState>, permission: String) -> CommandResult {
@@ -1901,6 +1926,7 @@ pub fn run_app() {
             sam_conversations,
             sam_apps_test,
             sam_apps_os_settings,
+            sam_apps_computer_control,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Sam desktop")

@@ -560,6 +560,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn computer_control_is_a_closed_set() {
+        let ok = vec!["com.apple.TextEdit".to_string()];
+        assert!(computer_control("request", &ok).is_ok());
+        assert!(computer_control("status", &[]).is_ok());
+        assert!(computer_control("grant", &ok).is_err());
+        assert!(computer_control("request", &["bad id; rm".to_string()]).is_err());
+        let many: Vec<String> = (0..7).map(|i| format!("com.example.a{i}")).collect();
+        assert!(computer_control("request", &many).is_err());
+    }
+
+    #[test]
     fn provider_ids_are_the_trusted_ones_only() {
         for ok in [
             "claude_subscription",
@@ -996,6 +1007,20 @@ pub fn app_place(name: &str, path: Option<&str>) -> Result<(), BridgeError> {
 }
 
 /// A macOS privacy pane Sam may open for the owner (closed set).
+/// Computer Control onboarding (macOS 27.3): a closed action set and at most
+/// six well-formed bundle ids (the backend further limits them to Sam's own
+/// workflow apps).
+pub fn computer_control(action: &str, targets: &[String]) -> Result<(), BridgeError> {
+    one_of(action, &["status", "request", "retry", "open_settings"])?;
+    if targets.len() > 6 {
+        return Err(BridgeError::Invalid);
+    }
+    for target in targets {
+        bundle_id(target)?;
+    }
+    Ok(())
+}
+
 pub fn os_permission(value: &str) -> Result<(), BridgeError> {
     one_of(value, &["accessibility", "screen_recording", "automation", "microphone"])
 }

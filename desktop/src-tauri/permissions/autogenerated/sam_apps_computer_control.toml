@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-sam-apps-computer-control"
+description = "Enables the sam_apps_computer_control command without any pre-configured scope."
+commands.allow = ["sam_apps_computer_control"]
+
+[[permission]]
+identifier = "deny-sam-apps-computer-control"
+description = "Denies the sam_apps_computer_control command without any pre-configured scope."
+commands.deny = ["sam_apps_computer_control"]

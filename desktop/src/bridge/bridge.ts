@@ -10,6 +10,8 @@ import type {
   AppAccessChoice,
   AppActionResponse,
   AppsStatus,
+  ComputerControlChange,
+  ComputerControlStatus,
   OSPermission,
   LocalAIStatus,
   LocalModelTag,
@@ -165,6 +167,9 @@ export interface SamBridge {
   setPlace(name: string, path: string | null): Promise<AppsStatus>;
   setAppControl(change: { control?: boolean; powerUser?: boolean; webResearch?: boolean }): Promise<AppsStatus>;
   openOsSettings(permission: OSPermission): Promise<AppsStatus>;
+  /** macOS 27.3 System & App Protection Override onboarding: asks macOS or
+   * reads state. Never grants anything. */
+  computerControl(change: ComputerControlChange): Promise<ComputerControlStatus>;
   /** "Test": a read-only check of one app or macOS permission. */
   testAccess(target: AccessTestTarget): Promise<AccessTestResult>;
   /** Create → Image: Local Creative Mode, the pinned model and the gallery. */

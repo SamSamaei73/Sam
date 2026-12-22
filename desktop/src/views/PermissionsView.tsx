@@ -5,6 +5,7 @@ import { EmptyState, Notice, SectionHeader } from "../components/primitives";
 import { PermissionCard } from "../components/PermissionCard";
 import { AccessOverview } from "../components/AccessOverview";
 import { ApplicationsAccess } from "../components/ApplicationsAccess";
+import { ComputerControl } from "../components/ComputerControl";
 import { useSam } from "../state";
 import { Loader } from "../components/Loader";
 
@@ -50,6 +51,7 @@ export function PermissionsView() {
       </Notice>
       {error ? <Notice tone="danger">{error}</Notice> : null}
       <AccessOverview status={status} grants={grants ?? []} guest={identity?.guest.active === true} />
+      <ComputerControl />
       <ApplicationsAccess />
       <h3 style={{ margin: "16px 0 10px" }}>Active permissions</h3>
       {grants === null && !error ? (

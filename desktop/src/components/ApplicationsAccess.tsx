@@ -16,7 +16,7 @@ const CHOICE_LABEL: Record<AppAccessChoice, string> = {
 };
 
 const OS: { key: OSPermission; label: string; why: string; stateKey: string }[] = [
-  { key: "accessibility", stateKey: "accessibility", label: "Accessibility", why: "Required so Sam can click, type and control apps you allow. Opening apps doesn't need it." },
+  { key: "accessibility", stateKey: "accessibility", label: "System & App Protection Override", why: "Required so Sam can click, type and control apps you allow (see Computer Control above). Opening apps doesn't need it." },
   { key: "screen_recording", stateKey: "screen_recording", label: "Screen Recording", why: "Lets Sam look at one allowed app's window when it can't find a button another way. Nothing is recorded or saved." },
   { key: "automation", stateKey: "automation:com.spotify.client", label: "Automation (Spotify)", why: "Lets Sam play, pause, skip and check what's playing in Spotify. macOS asks once, the first time." },
 ];

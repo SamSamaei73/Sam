@@ -201,11 +201,184 @@ def request_registration(name: str) -> bool:
     return False
 
 
+# ---------------------------------------------------------------- macOS 27.3
+# Computer control on macOS 27.3+: "Privacy & Security → System & App
+# Protection Override" (TCCServiceAccessibility, renamed) lists apps that have
+# REQUESTED to control specific apps; the owner then chooses, per target app,
+# "Ask First" or "Always" (or, separately, "Control Your Entire Mac and All
+# Apps"). The documented request is AXIsProcessTrustedWithOptions with
+# kAXTrustedCheckOptionTargetBundleIdentifier (+ kAXTrustedCheckOptionPrompt).
+# The pane now called "Accessibility" (TCCServiceAccessibilityApps) is only for
+# apps with an Accessibility designation, which Sam is not. No entitlement is
+# involved. Nothing here ever grants access: macOS asks, the owner decides.
+
+ALL_APPLICATIONS = "*all*"
+# The apps Sam's workflows control; requests name only these.
+WORKFLOW_APPS: tuple[str, ...] = (
+    "com.apple.TextEdit", "com.apple.finder", "com.apple.Safari",
+    "com.spotify.client", "com.microsoft.VSCode", "com.apple.Preview",
+)  # fmt: skip  # Sam's marker; the API constant is looked up below
+
+
+def targeted_control_supported() -> bool:
+    ax = _framework("ApplicationServices")
+    if ax is None:
+        return False
+    try:
+        ctypes.c_void_p.in_dll(ax, "kAXTrustedCheckOptionTargetBundleIdentifier")
+        return True
+    except ValueError:
+        return False
+
+
+def _ax_trusted(targets: tuple[str, ...] | None, prompt: bool) -> bool | None:
+    """AXIsProcessTrustedWithOptions with an optional target list. ``None``:
+    the API (or the 27.3 target option) isn't available."""
+
+    ax = _framework("ApplicationServices")
+    cf = _framework("CoreFoundation")
+    if ax is None or cf is None:
+        return None
+    created: list[int] = []
+    try:
+        cf.CFStringCreateWithCString.restype = ctypes.c_void_p
+        cf.CFStringCreateWithCString.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_uint32]
+        cf.CFArrayCreate.restype = ctypes.c_void_p
+        cf.CFArrayCreate.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p), ctypes.c_long, ctypes.c_void_p]
+        cf.CFDictionaryCreate.restype = ctypes.c_void_p
+        cf.CFDictionaryCreate.argtypes = [
+            ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p),
+            ctypes.POINTER(ctypes.c_void_p), ctypes.c_long,
+            ctypes.c_void_p, ctypes.c_void_p,
+        ]  # fmt: skip
+        cf.CFRelease.argtypes = [ctypes.c_void_p]
+        array_callbacks = ctypes.c_void_p.in_dll(cf, "kCFTypeArrayCallBacks")
+        key_callbacks = ctypes.c_void_p.in_dll(cf, "kCFTypeDictionaryKeyCallBacks")
+        value_callbacks = ctypes.c_void_p.in_dll(cf, "kCFTypeDictionaryValueCallBacks")
+        keys: list[int] = []
+        values: list[int] = []
+        if prompt:
+            keys.append(ctypes.c_void_p.in_dll(ax, "kAXTrustedCheckOptionPrompt").value or 0)
+            values.append(ctypes.c_void_p.in_dll(cf, "kCFBooleanTrue").value or 0)
+        if targets is not None:
+            target_key = ctypes.c_void_p.in_dll(ax, "kAXTrustedCheckOptionTargetBundleIdentifier")
+            items: list[int] = []
+            for target in targets:
+                if target == ALL_APPLICATIONS:
+                    items.append(ctypes.c_void_p.in_dll(ax, "kAXTrustedCheckTargetAllApplications").value or 0)
+                else:
+                    ref = cf.CFStringCreateWithCString(None, target.encode(), 0x08000100)
+                    created.append(ref)
+                    items.append(ref)
+            raw = (ctypes.c_void_p * len(items))(*items)
+            array = cf.CFArrayCreate(None, raw, len(items), ctypes.addressof(array_callbacks))
+            created.append(array)
+            keys.append(target_key.value or 0)
+            values.append(array)
+        k = (ctypes.c_void_p * len(keys))(*keys)
+        v = (ctypes.c_void_p * len(values))(*values)
+        options = cf.CFDictionaryCreate(
+            None, k, v, len(keys), ctypes.addressof(key_callbacks), ctypes.addressof(value_callbacks)
+        )
+        created.append(options)
+        ax.AXIsProcessTrustedWithOptions.restype = ctypes.c_bool
+        ax.AXIsProcessTrustedWithOptions.argtypes = [ctypes.c_void_p]
+        return bool(ax.AXIsProcessTrustedWithOptions(options))
+    except (AttributeError, ValueError):
+        return None
+    finally:
+        for ref in created:
+            if ref:
+                cf.CFRelease(ref)
+
+
+def control_allowed(bundle_id: str) -> bool | None:
+    """May Sam control this app (macOS 27.3 per-app grant, or full override)?
+    Read-only: never prompts."""
+
+    if not targeted_control_supported():
+        return accessibility_granted()
+    return _ax_trusted((bundle_id,), prompt=False)
+
+
+def full_override_allowed() -> bool | None:
+    if not targeted_control_supported():
+        return accessibility_granted()
+    return _ax_trusted((ALL_APPLICATIONS,), prompt=False)
+
+
+def request_control(targets: tuple[str, ...], *, everything: bool = False) -> bool:
+    """Owner-pressed only. Asks macOS for control of exactly ``targets`` (or,
+    when the owner explicitly chooses the advanced option, all apps). macOS
+    shows its own prompt and lists Sam under "Recently Requested". Grants
+    nothing by itself."""
+
+    if not targeted_control_supported():
+        return request_registration("accessibility")
+    wanted = (ALL_APPLICATIONS,) if everything else targets
+    if not wanted:
+        return False
+    return _ax_trusted(wanted, prompt=True) is not None
+
+
+def probe_app(bundle_id: str) -> str:
+    """One harmless, read-only accessibility request to a RUNNING app (its
+    role attribute): "ok", "not_allowed" (kAXErrorAPIDisabled),
+    "not_running" or "error". A real request is what registers Sam as a
+    requester for that app."""
+
+    ax = _framework("ApplicationServices")
+    cf = _framework("CoreFoundation")
+    if ax is None or cf is None:
+        return "error"
+    pid = _pid_of(bundle_id)
+    if pid is None:
+        return "not_running"
+    try:
+        ax.AXUIElementCreateApplication.restype = ctypes.c_void_p
+        ax.AXUIElementCreateApplication.argtypes = [ctypes.c_int32]
+        ax.AXUIElementCopyAttributeValue.restype = ctypes.c_int32
+        ax.AXUIElementCopyAttributeValue.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)]
+        ax.AXUIElementSetMessagingTimeout.argtypes = [ctypes.c_void_p, ctypes.c_float]
+        cf.CFStringCreateWithCString.restype = ctypes.c_void_p
+        cf.CFStringCreateWithCString.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_uint32]
+        cf.CFRelease.argtypes = [ctypes.c_void_p]
+        app = ax.AXUIElementCreateApplication(pid)
+        ax.AXUIElementSetMessagingTimeout(app, ctypes.c_float(1.0))
+        attr = cf.CFStringCreateWithCString(None, b"AXRole", 0x08000100)
+        out = ctypes.c_void_p()
+        code = ax.AXUIElementCopyAttributeValue(app, attr, ctypes.byref(out))
+        for ref in (out.value, attr, app):
+            if ref:
+                cf.CFRelease(ref)
+    except (AttributeError, ValueError):
+        return "error"
+    return "ok" if code == 0 else "not_allowed" if code == -25211 else "error"
+
+
+def _pid_of(bundle_id: str) -> int | None:
+    try:
+        out = subprocess.run(
+            ["/usr/bin/lsappinfo", "info", "-only", "pid", bundle_id],
+            capture_output=True, text=True, timeout=3, check=False,
+        ).stdout  # fmt: skip
+    except Exception:
+        return None
+    import re
+
+    match = re.search(r"\bpid\s*=\s*(\d+)", out)
+    return int(match.group(1)) if match else None
+
+
 def open_settings(name: str) -> bool:
     url = SETTINGS_URLS.get(name)
     if url is None:
         return False
-    if name in ("accessibility", "screen_recording"):
+    if name == "accessibility" and targeted_control_supported():
+        # macOS 27.3: a targeted request is what lists Sam in System & App
+        # Protection Override ("Recently Requested").
+        request_control(WORKFLOW_APPS)
+    elif name in ("accessibility", "screen_recording"):
         request_registration(name)
     try:
         return (
@@ -220,6 +393,11 @@ def open_settings(name: str) -> bool:
 
 __all__ = [
     "SETTINGS_URLS",
+    "control_allowed",
+    "full_override_allowed",
+    "probe_app",
+    "request_control",
+    "targeted_control_supported",
     "automation_state",
     "open_settings",
     "request_registration",

@@ -297,6 +297,7 @@ def test_open_settings_registers_this_build_before_opening_the_pane(
     registered: list[str] = []
     opened: list[list[str]] = []
     monkeypatch.setattr(os_permissions, "request_registration", registered.append)
+    monkeypatch.setattr(os_permissions, "targeted_control_supported", lambda: False)
 
     class Done:
         returncode = 0
@@ -308,3 +309,10 @@ def test_open_settings_registers_this_build_before_opening_the_pane(
     assert registered == ["accessibility", "screen_recording"]
     assert [a[0] for a in opened] == ["/usr/bin/open"] * 3
     assert not os_permissions.open_settings("full_disk_access")
+    # macOS 27.3+: a TARGETED request for Sam's workflow apps, not the old prompt.
+    targeted: list[tuple[str, ...]] = []
+    registered.clear()
+    monkeypatch.setattr(os_permissions, "targeted_control_supported", lambda: True)
+    monkeypatch.setattr(os_permissions, "request_control", lambda t, everything=False: targeted.append(t) or True)
+    assert os_permissions.open_settings("accessibility")
+    assert targeted == [os_permissions.WORKFLOW_APPS] and registered == []

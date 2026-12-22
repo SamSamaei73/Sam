@@ -97,6 +97,7 @@ const COMMANDS: &[&str] = &[
     "sam_conversations",
     "sam_apps_test",
     "sam_apps_os_settings",
+    "sam_apps_computer_control",
 ];
 
 fn main() {

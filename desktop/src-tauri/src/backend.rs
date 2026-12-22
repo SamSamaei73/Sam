@@ -118,6 +118,7 @@ pub enum Route {
     AppsLaunch,
     AppsPlace,
     AppsOsSettings,
+    AppsComputerControl,
     AppsControl,
     Images,
     ImagesGenerate,
@@ -132,7 +133,7 @@ pub enum Route {
 
 impl Route {
     #[cfg(test)]
-    pub const ALL: [Route; 93] = [
+    pub const ALL: [Route; 94] = [
         Route::LibraryList,
         Route::LibraryImport,
         Route::LibraryCancel,
@@ -161,6 +162,7 @@ impl Route {
         Route::AppsLaunch,
         Route::AppsPlace,
         Route::AppsOsSettings,
+        Route::AppsComputerControl,
         Route::AppsControl,
         Route::Images,
         Route::ImagesGenerate,
@@ -312,6 +314,7 @@ impl Route {
             Route::AppsLaunch => "/desktop/v1/apps/open",
             Route::AppsPlace => "/desktop/v1/apps/place",
             Route::AppsOsSettings => "/desktop/v1/apps/os-settings",
+            Route::AppsComputerControl => "/desktop/v1/apps/computer-control",
             Route::AppsControl => "/desktop/v1/apps/control",
             Route::Images => "/desktop/v1/images",
             Route::ImagesGenerate => "/desktop/v1/images/generate",

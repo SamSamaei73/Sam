@@ -120,6 +120,13 @@ export const tauriBridge: SamBridge = {
       webResearch: change.webResearch ?? null,
     }),
   openOsSettings: (permission) => call("sam_apps_os_settings", { permission }),
+  computerControl: (change) =>
+    call("sam_apps_computer_control", {
+      action: change.action,
+      targets: change.targets ?? [],
+      everything: change.everything ?? false,
+      acknowledged: change.acknowledged ?? false,
+    }),
   testAccess: (target) => call("sam_apps_test", { target }),
   images: () => call("sam_images"),
   generateImage: (prompt, resolution, regenerateOf) =>

@@ -1187,3 +1187,13 @@
 .apps-switch label { display: flex; align-items: flex-start; gap: 0.5rem; flex: 1 1 18rem; }
 .apps-switch input[type="checkbox"] { margin-top: 0.2rem; }
 .apps-switch .os-state { margin-left: 0.4rem; }
+
+/* Computer Control (macOS 27.3 System & App Protection Override) */
+.computer-control h3 { display: flex; align-items: center; gap: 8px; }
+.computer-control .cc-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.computer-control .cc-targets { list-style: none; margin: 8px 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 6px; }
+.computer-control .cc-targets li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 8px; background: var(--surface-2, rgba(127, 127, 127, 0.08)); }
+.computer-control details { margin-top: 10px; }
+.computer-control dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 6px 0 0; }
+.computer-control dd { margin: 0; overflow-wrap: anywhere; }
+.computer-control .danger { color: var(--danger, #c0392b); }

@@ -100,7 +100,9 @@ CHOICES: dict[str, tuple[str, ...]] = {
     ),
 }
 # Free-form but bounded choices (validated by their owner module).
-TEXT_CHOICES = frozenset({"voice.local_voice", "voice.premium_voice"})
+TEXT_CHOICES = frozenset(
+    {"voice.local_voice", "voice.premium_voice", "control.requested"}
+)
 MAX_TEXT_CHOICE = 120
 
 

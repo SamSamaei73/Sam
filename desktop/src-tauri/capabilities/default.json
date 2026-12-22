@@ -63,6 +63,7 @@
     "allow-sam-conversations",
     "allow-sam-apps-test",
     "allow-sam-apps-os-settings",
+    "allow-sam-apps-computer-control",
     "allow-sam-speak",
     "allow-sam-local-speak",
     "allow-sam-local-stop",

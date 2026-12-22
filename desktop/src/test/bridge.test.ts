@@ -108,6 +108,7 @@ const METHODS = [
   "careerOutreach",
   "careerSend",
   "careerPreferences",
+  "computerControl",
 ].sort();
 
 describe("tauri bridge", () => {

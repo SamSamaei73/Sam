@@ -550,8 +550,29 @@ V12 = Migration(
     ),
 )
 
+# V13: when (and by which signed build) Sam last asked macOS for computer
+# control (System & App Protection Override, macOS 27.3+).
+_V13_KEYS = (*_V12_KEYS, "control.requested")
+V13 = Migration(
+    13,
+    "computer_control_request",
+    (
+        """CREATE TABLE owner_settings_v13 (
+            key TEXT PRIMARY KEY CHECK (key IN ("""
+        + ", ".join(f"'{k}'" for k in _V13_KEYS)
+        + """)),
+            value TEXT NOT NULL CHECK (length(value) BETWEEN 1 AND 120),
+            updated_at TEXT NOT NULL
+        )""",
+        """INSERT INTO owner_settings_v13 (key, value, updated_at)
+            SELECT key, value, updated_at FROM owner_settings""",
+        "DROP TABLE owner_settings",
+        "ALTER TABLE owner_settings_v13 RENAME TO owner_settings",
+    ),
+)
+
 MIGRATIONS: tuple[Migration, ...] = (
-    V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12,
+    V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13,
 )  # fmt: skip
 CURRENT_VERSION = MIGRATIONS[-1].version
 
