@@ -74,6 +74,20 @@ class CapabilityRegistry:
 _STATE_TEXT = {"allowed": "allowed", "confirm": "confirm each time", "denied": "denied"}
 
 
+def _why(status: CapabilityStatus) -> str:
+    """The exact missing requirement, so the model can't guess the wrong
+    macOS permission."""
+
+    if status.reason == "os_permission":
+        needs = (
+            "Screen Recording"
+            if status.name == "screen.capture_bounded"
+            else "Accessibility"
+        )
+        return f"os_permission: needs macOS {needs} for Sam"
+    return str(status.reason)
+
+
 def manifest(
     registry: CapabilityRegistry,
     apps: Mapping[str, str],
@@ -95,7 +109,7 @@ def manifest(
         lines.append("Approved places: " + ", ".join(sorted(places)))
     statuses = registry.all()
     ready = [s.name for s in statuses if s.available]
-    blocked = [f"{s.name} ({s.reason})" for s in statuses if not s.available]
+    blocked = [f"{s.name} ({_why(s)})" for s in statuses if not s.available]
     lines.append("Available now: " + (", ".join(ready) or "none"))
     if blocked:
         lines.append("Not available: " + ", ".join(blocked))

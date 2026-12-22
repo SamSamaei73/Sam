@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { BridgeError, toBridgeError } from "./bridge/bridge";
-import type { AppActionResponse, Challenge, OperationResult, ResponseLanguage, VoiceSetupState, VoiceStreamResponse, LabLanguage } from "./bridge/types";
+import type { AppActionResponse, Challenge, ConversationTurn, OperationResult, ResponseLanguage, VoiceSetupState, VoiceStreamResponse, LabLanguage } from "./bridge/types";
 import type { ChatMessage } from "./components/MessageBubble";
 import { translate } from "./i18n/strings";
 import { playSynthesizedAudio, type Playback } from "./lib/audioPlayback";
@@ -139,12 +139,24 @@ function captureRemaining(listener: Listener, usedSamples: number): void {
   });
 }
 
-let conversationCounter = 0;
 let messageCounter = 0;
-const newConversation = (): Conversation => ({
-  id: `c${++conversationCounter}`,
+/** A History thread id: 32 random hex characters (a lookup handle only). */
+export function threadId(): string {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+const newConversation = (id: string = threadId()): Conversation => ({
+  id,
   title: "New conversation",
   messages: [],
+});
+const fromTurn = (turn: ConversationTurn): Omit<ChatMessage, "id"> => ({
+  role: turn.role === "owner" ? "user" : "sam",
+  text: turn.content,
+  source: turn.channel,
+  language: turn.language === "fa" || turn.language === "en" ? turn.language : null,
+  ...(turn.role === "sam" ? { status: "ok" as const } : {}),
 });
 const nextId = () => `m${++messageCounter}`;
 
@@ -248,10 +260,51 @@ export function SessionProvider({
     refreshSamVoice,
     audioEnvironment,
   } = useSam();
-  // Conversation history is session-local React state: never persisted.
+  // History threads are Sam's own local records (continuity): this list is a
+  // view of them. A New Chat starts a new thread, never a new, empty Sam.
   const [conversations, setConversations] = useState<Conversation[]>(() => [newConversation()]);
   const [activeId, setActiveId] = useState<string>(() => conversations[0]?.id ?? "");
   const active = conversations.find((c) => c.id === activeId) ?? conversations[0]!;
+  const activeIdRef = useRef(activeId);
+  useEffect(() => {
+    activeIdRef.current = activeId;
+  }, [activeId]);
+  const historyLoaded = useRef(false);
+  useEffect(() => {
+    if (historyLoaded.current || !(connection === "connected" || connection === "degraded")) return;
+    historyLoaded.current = true;
+    void bridge.conversations("list").then(
+      (result) => {
+        if (result.status !== "ok" || result.threads.length === 0) return;
+        setConversations((current) => {
+          const known = new Set(current.map((c) => c.id));
+          const earlier = result.threads
+            .filter((t) => !known.has(t.thread_id))
+            .map((t) => ({ id: t.thread_id, title: t.title, messages: [] as ChatMessage[] }));
+          return [...current, ...earlier];
+        });
+      },
+      () => undefined,
+    );
+  }, [bridge, connection]);
+  const openThread = useCallback(
+    (id: string) => {
+      void bridge.conversations("get", id).then(
+        (result) => {
+          if (result.status !== "ok" || result.turns.length === 0) return;
+          setConversations((current) =>
+            current.map((c) =>
+              c.id === id && c.messages.length === 0
+                ? { ...c, messages: result.turns.map((t) => ({ id: nextId(), ...fromTurn(t) })) }
+                : c,
+            ),
+          );
+        },
+        () => undefined,
+      );
+    },
+    [bridge],
+  );
   const [exchange, setExchange] = useState<Exchange | null>(null);
   const [busy, setBusy] = useState(false);
   const [textSending, setTextSending] = useState(false);
@@ -295,7 +348,7 @@ export function SessionProvider({
     contextGeneration.current++;
     // Serialize erasure before the next turn, including a first turn still in flight.
     const ending = (contextEnd.current ?? Promise.resolve())
-      .then(() => bridge.endVoiceConversation(id))
+      .then(() => bridge.endVoiceConversation(id, activeIdRef.current))
       .then(() => undefined, () => undefined);
     contextEnd.current = ending;
     void ending.then(() => { if (contextEnd.current === ending) contextEnd.current = null; });
@@ -361,7 +414,15 @@ export function SessionProvider({
         if (contextEnd.current) await contextEnd.current;
         if (!isCurrent()) return;
         const result = await confirmable((confirmationId) =>
-          bridge.voiceUtterance(audioBase64, confirmationId, prefs.responseLanguage, false, voiceContextId.current),
+          bridge.voiceUtterance(
+            audioBase64,
+            confirmationId,
+            prefs.responseLanguage,
+            false,
+            voiceContextId.current,
+            undefined,
+            activeIdRef.current,
+          ),
         );
         if (!isCurrent()) return;
         voiceContextId.current = result.status === "ok" ? result.conversation_id ?? undefined : undefined;
@@ -496,7 +557,12 @@ export function SessionProvider({
       setBusy(true);
       setTextSending(true);
       try {
-        const result = await bridge.chat(text, prefs.responseLanguage, privateMessage ? "private" : "normal");
+        const result = await bridge.chat(
+          text,
+          prefs.responseLanguage,
+          privateMessage ? "private" : "normal",
+          activeIdRef.current,
+        );
         if (result.status === "ok" && result.reply !== null) {
           const reply = append({
             role: "sam",
@@ -935,7 +1001,15 @@ export function SessionProvider({
         const result = await confirmable((confirmationId) => {
           const id = firstAttempt ? streamId : undefined;
           firstAttempt = false;
-          return bridge.voiceUtterance(audioBase64, confirmationId, prefs.responseLanguage, true, voiceContextId.current, id);
+          return bridge.voiceUtterance(
+            audioBase64,
+            confirmationId,
+            prefs.responseLanguage,
+            true,
+            voiceContextId.current,
+            id,
+            activeIdRef.current,
+          );
         });
         turn.state = result.speech_stream === streamId ? "streamed" : "none";
         if (!isCurrent()) return;
@@ -1243,17 +1317,27 @@ export function SessionProvider({
     () => ({
       conversations,
       active,
-      selectConversation: (id: string) => { sleepNow(); setActiveId(id); setExchange(null); },
+      selectConversation: (id: string) => {
+        sleepNow();
+        setActiveId(id);
+        setExchange(null);
+        const chosen = conversations.find((c) => c.id === id);
+        if (chosen && chosen.messages.length === 0) openThread(id);
+      },
       newConversation: () => {
         if (active.messages.length === 0) return;
         sleepNow();
+        const previous = active.id;
         const created = newConversation();
         setConversations((current) => [created, ...current]);
         setActiveId(created.id);
         setExchange(null);
+        // Checkpoint the previous thread: same Sam, same memory, new thread.
+        void bridge.conversations("new", previous).catch(() => undefined);
       },
       clearActive: () => {
         sleepNow();
+        void bridge.conversations("clear", activeId).catch(() => undefined);
         setConversations((current) =>
           current.map((c) => (c.id === activeId ? { ...c, messages: [], title: "New conversation" } : c)),
         );
@@ -1288,6 +1372,8 @@ export function SessionProvider({
       sleepNow,
     }),
     [
+      bridge,
+      openThread,
       textSending,
       textDraft,
       phase,

@@ -13,6 +13,7 @@ from __future__ import annotations
 import base64
 import binascii
 import contextlib
+import inspect
 from collections.abc import Sequence
 from datetime import datetime
 from typing import Any, Literal
@@ -514,27 +515,79 @@ def _owner_command(
     return None
 
 
-def _personalization(runtime: DesktopRuntime, message: str) -> Any:
-    builder = getattr(runtime, "personalizer", None)
-    if builder is None:
+def _owner_context(
+    runtime: DesktopRuntime,
+    message: str,
+    thread_id: str | None,
+    *,
+    history_text: str = "",
+    earlier_turns: bool = False,
+) -> Any:
+    """ONE trusted owner-context block for this turn: response style,
+    continuity (recent conversations, active project) and Personal Life
+    Memory. Never the whole store; never authority."""
+
+    builder = getattr(runtime, "continuity", None)
+    if builder is not None:
+        try:
+            return builder.build(
+                message,
+                thread_id=thread_id,
+                history_text=history_text,
+                earlier_turns=earlier_turns,
+            )
+        except Exception:  # continuity must never break a conversation
+            return None
+    personal = getattr(runtime, "personalizer", None)
+    if personal is None:
         return None
     try:
-        return builder.build(message)
-    except Exception:  # memory must never break a conversation
+        built = personal.build(message, history=history_text)
+    except Exception:
         return None
+    from sam.continuity.context import OwnerContext
+
+    return OwnerContext(built.text, built.personal, (), (), built.chars)
 
 
 def _voice_personal(
-    runtime: DesktopRuntime, message: str, history: str
+    runtime: DesktopRuntime,
+    message: str,
+    history: str,
+    thread_id: str | None = None,
+    fresh: bool = False,
 ) -> tuple[str | None, bool]:
-    builder = getattr(runtime, "personalizer", None)
-    if builder is None:
+    owner = _owner_context(
+        runtime, message, thread_id, history_text=history, earlier_turns=fresh
+    )
+    if owner is None:
         return None, False
+    return owner.text, owner.personal
+
+
+def _record(
+    runtime: DesktopRuntime,
+    thread_id: str | None,
+    owner_text: str,
+    reply: str | None,
+    channel: str,
+    language: str | None,
+) -> None:
+    """Readable History + continuity: persist the exchange (trusted code;
+    nothing in a Temporary conversation; secret-looking text never)."""
+
+    builder = getattr(runtime, "continuity", None)
+    if builder is None or not thread_id:
+        return
+    with contextlib.suppress(Exception):
+        builder.record(thread_id, owner_text, reply, channel=channel, language=language)
+
+
+def _accepts_history(agent: object) -> bool:
     try:
-        built = builder.build(message, history=history)
-    except Exception:
-        return None, False
-    return built.text, built.personal
+        return "history" in inspect.signature(agent.execute).parameters  # type: ignore[attr-defined]
+    except (AttributeError, TypeError, ValueError):
+        return False
 
 
 def _learn(runtime: DesktopRuntime, message: str, ref: str) -> None:
@@ -560,6 +613,21 @@ def _learn(runtime: DesktopRuntime, message: str, ref: str) -> None:
 def chat(
     payload: ChatRequest, runtime: DesktopRuntime = _owner_runtime
 ) -> ChatResponse:
+    response = _chat(payload, runtime)
+    # Continuity: every exchange of a thread persists (History) and refreshes
+    # the thread's checkpoint, so New Chat / sleep / restart keep context.
+    _record(
+        runtime,
+        payload.thread_id,
+        payload.message,
+        (response.reply or response.message) if response.status == "ok" else None,
+        "text",
+        response.language,
+    )
+    return response
+
+
+def _chat(payload: ChatRequest, runtime: DesktopRuntime) -> ChatResponse:
     execution_id = uuid4().hex
     language = runtime.language.resolve(payload.language, payload.message)
     # Owner Memory / self-improvement commands: trusted code, before any
@@ -597,8 +665,9 @@ def chat(
     # Knowledge grounding (PermissionEngine READ KNOWLEDGE inside retrieve):
     # only a few relevant passages, framed as untrusted reference data.
     grounding = ground_for(runtime, payload.message)
-    # Personal Life Memory: a SMALL owner-context block for this turn only.
-    personal = _personalization(runtime, payload.message)
+    # ONE small owner-context block (style + continuity + Personal Life
+    # Memory) and this thread's recent turns as working context.
+    personal = _owner_context(runtime, payload.message, payload.thread_id)
     context = [
         part
         for part in (personal.text if personal else None, grounding.context)
@@ -607,6 +676,8 @@ def chat(
     extra: dict[str, Any] = (
         {"context": context} if context and accepts_context(runtime.agent) else {}
     )
+    if personal is not None and personal.history and _accepts_history(runtime.agent):
+        extra["history"] = personal.history
     privacy = _PRIVACY[payload.privacy]
     if grounding.context or (personal is not None and personal.personal):
         privacy = max(privacy, PrivacyClass.PERSONAL)
@@ -1121,6 +1192,12 @@ def end_voice_conversation(
 ) -> OperationResult:
     """Erase only this installation's temporary text context; grants nothing."""
     runtime.voice_conversations.end(runtime.principal, payload.conversation_id)
+    # Sleep ends only the voice session: the thread, its checkpoint, owner
+    # Memory and preferences all stay (continuity across wake).
+    continuity = getattr(runtime, "continuity", None)
+    if continuity is not None and payload.thread_id:
+        with contextlib.suppress(Exception):
+            continuity.checkpoint(payload.thread_id, "sleep")
     # A temporary extra language lasts only for the conversation.
     runtime.language.lock.begin_conversation()
     return OperationResult(status="ok")
@@ -1241,8 +1318,13 @@ def voice_utterance(
             commands=lambda text, lang: _owner_command(
                 runtime, text, lang, stream_id or "voice"
             ),
-            personalizer=lambda text, history: _voice_personal(runtime, text, history),
+            personalizer=lambda text, history: _voice_personal(
+                runtime, text, history, payload.thread_id, not history
+            ),
             learner=lambda text: _learn(runtime, text, "voice"),
+            recorder=lambda text, reply, lang: _record(
+                runtime, payload.thread_id, text, reply, "voice", lang
+            ),
             stream=(
                 (lambda lang: runtime.voice_streams.writer(stream_id, lang))
                 if stream_id is not None

@@ -442,7 +442,8 @@ describe("Voice results", () => {
     await speak(bridge);
     await waitFor(() => expect(bridge.voiceUtterance).toHaveBeenCalled());
     const args = (bridge.voiceUtterance as ReturnType<typeof vi.fn>).mock.calls[0] ?? [];
-    expect(args).toHaveLength(5);
+    expect(args).toHaveLength(7);
+    expect(args[6]).toMatch(/^[0-9a-f]{32}$/); // the History thread (continuity), a handle only
     expect(args[2]).toBe("auto");
     expect(args[3]).toBe(false);
     expect(args[4]).toBeUndefined(); // First turn has no text-context handle.

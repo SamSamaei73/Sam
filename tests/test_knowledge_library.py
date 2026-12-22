@@ -181,7 +181,7 @@ def test_answer_is_grounded_in_the_pdf_with_exact_citation() -> None:
     assert body["reply"] == "Seven handshakes are required."  # tag stripped
     (cite,) = body["citations"]
     assert cite["document"] == "Quillfeather Report.pdf" and cite["page"] == 3
-    (context,) = agent.contexts[-1]
+    (context,) = _docs(agent.contexts[-1])
     assert "seven handshakes" in context.lower()
     assert "untrusted reference DATA" in context
     # Only the relevant passage, never the whole document.
@@ -193,7 +193,7 @@ def test_unrelated_questions_send_no_document_text() -> None:
     bridge = library_bridge(agent=agent)
     import_doc(bridge, make_pdf(ZORBLAX_PAGES))
     body = bridge.post("/chat", {"message": "What is the capital of France?"}).json()
-    assert body["citations"] == [] and agent.contexts[-1] == []
+    assert body["citations"] == [] and _docs(agent.contexts[-1]) == []
 
 
 def test_delete_removes_retrieval_and_the_answer_source() -> None:
@@ -217,7 +217,7 @@ def test_delete_removes_retrieval_and_the_answer_source() -> None:
         == []
     )
     body = bridge.post("/chat", {"message": QUESTION}).json()
-    assert body["citations"] == [] and agent.contexts[-1] == []
+    assert body["citations"] == [] and _docs(agent.contexts[-1]) == []
 
 
 def test_replace_is_confirmed_and_atomic() -> None:
@@ -282,7 +282,7 @@ def test_retrieval_denied_by_permission_engine_sends_no_context() -> None:
                 grant.grant_id, now=bridge.runtime.clock()
             )
     body = bridge.post("/chat", {"message": QUESTION}).json()
-    assert body["citations"] == [] and agent.contexts[-1] == []
+    assert body["citations"] == [] and _docs(agent.contexts[-1]) == []
 
 
 def test_guest_mode_refuses_every_library_route() -> None:
@@ -433,3 +433,10 @@ def test_citation_helpers() -> None:
     assert len(used_citations("No tags.", cites)) == 2
     assert strip_citation_tags("Seven [S1][S2].") == "Seven."
     assert cites[0].label == "A.pdf — page 3"
+
+
+def _docs(parts: list[str]) -> list[str]:
+    """Knowledge parts only: every turn also carries Sam's owner-context
+    block (response style / continuity), which is never document text."""
+
+    return [p for p in parts if not p.startswith("RESPONSE STYLE")]

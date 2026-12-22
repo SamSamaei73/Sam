@@ -689,6 +689,8 @@ def test_router_has_only_the_documented_routes() -> None:
             ("POST", "/desktop/v1/memory/personal"),
             ("POST", "/desktop/v1/memory/personal/action"),
             ("POST", "/desktop/v1/improvement"),
+            ("POST", "/desktop/v1/conversations"),
+            ("POST", "/desktop/v1/apps/test"),
             # Phase 12: owner voice identity and Guest Mode
             ("GET", "/desktop/v1/voice/identity"),
             ("POST", "/desktop/v1/voice/identity/enroll/begin"),

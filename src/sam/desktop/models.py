@@ -62,6 +62,9 @@ class ChatRequest(_Request):
     # restricted the request is (never lower it), and SECRET is always detected
     # by Sam, not chosen here.
     privacy: Literal["normal", "personal", "private"] = "normal"
+    # Readable History thread (continuity). A lookup handle only; grants
+    # nothing. Unknown ids simply start a new thread.
+    thread_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
 
 
 class KnowledgeQueryRequest(_Request):
@@ -114,6 +117,9 @@ class VoiceUtteranceRequest(_Request):
     )
     # A fresh id the webview generated for streaming this turn's speech.
     stream_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+    # Readable History thread (continuity). A lookup handle only; grants
+    # nothing. Unknown ids simply start a new thread.
+    thread_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
 
 
 class VoiceConversationEndRequest(_Request):
@@ -121,6 +127,9 @@ class VoiceConversationEndRequest(_Request):
     conversation_id: str | None = Field(
         default=None, pattern=r"^[0-9a-f]{32}$", repr=False
     )
+    # Readable History thread (continuity). A lookup handle only; grants
+    # nothing. Unknown ids simply start a new thread.
+    thread_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
 
 
 # A wake candidate is a few seconds of 16 kHz mono PCM16 at most.

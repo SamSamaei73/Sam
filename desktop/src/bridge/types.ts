@@ -1229,6 +1229,13 @@ export interface AppsStatus {
   control?: boolean;
   power_user?: boolean;
   capabilities?: CapabilityEntry[];
+  /** private: open allowed apps only; balanced: in-app control, each click asks; power_user: routine clicks don't ask. */
+  preset?: "private" | "balanced" | "power_user";
+}
+export type AccessTestTarget = "accessibility" | "screen_recording" | "automation" | string;
+export interface AccessTestResult {
+  status: "working" | "needs" | "blocked" | "not_installed";
+  message: string;
 }
 export type ImageResolution = "1024x1024" | "768x768" | "1024x768" | "768x1024" | "512x512";
 export type ImageAction = "delete" | "save" | "cancel" | "install" | "remove_model" | "creative_on" | "creative_off";
@@ -1397,4 +1404,35 @@ export interface ImprovementResponse {
     updated_at: string;
   }[];
   lessons: { lesson_id: string; area: string; issue: string; root_cause: string; fix: string; regression_tests: string }[];
+}
+
+
+// ---------------------------------------------------------- continuity
+
+export type ConversationAction = "list" | "get" | "new" | "clear" | "delete" | "style";
+export type ResponseStyle = "concise" | "balanced" | "detailed";
+
+export interface ConversationThread {
+  thread_id: string;
+  title: string;
+  updated_at: string;
+  turn_count: number;
+}
+
+export interface ConversationTurn {
+  role: "owner" | "sam";
+  channel: "text" | "voice";
+  content: string;
+  language: string | null;
+  created_at: string;
+}
+
+export interface ConversationsResponse {
+  status: string;
+  reason_code?: string | null;
+  threads: ConversationThread[];
+  thread_id?: string | null;
+  turns: ConversationTurn[];
+  checkpoint?: string | null;
+  response_style: ResponseStyle;
 }

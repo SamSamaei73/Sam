@@ -65,6 +65,9 @@ CHOICES: dict[str, tuple[str, ...]] = {
     "memory.personal_reflection": ("off", "on"),
     "memory.temporary": ("off", "on"),
     "memory.temporary_uses_memory": ("on", "off"),
+    # How much Sam says by default. Concise: 1-4 short sentences or a short
+    # action confirmation; detail only when the owner asks for it.
+    "response.style": ("concise", "balanced", "detailed"),
     # Local AI: where Sam's language model runs, and which on-device model.
     "model.routing_mode": ("auto", "cloud_best", "local_private", "offline_only"),
     "model.local_model": (

@@ -18,17 +18,19 @@ from __future__ import annotations
 import functools
 import hashlib
 import re
+import time
 from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
 from typing import Any
-from urllib.parse import quote_plus
+from urllib.parse import quote, quote_plus
 
 from sam.apps.commands import AppCommandOutcome, AppCommandRouter
 from sam.apps.service import AppActionResult
 from sam.cdi import registry as caps
+from sam.cdi import tasks
 from sam.cdi.registry import CapabilityRegistry, CapabilityStatus
 from sam.cdi.spotify import SPOTIFY, SpotifyDesktop
 from sam.permissions.models import (
@@ -98,7 +100,7 @@ _TAIL = re.compile(r"[\s.!?؟،,]+$")
 _MEDIA_NOUN = r"(?:the\s+|some\s+|my\s+)?(?:music|song|track|playback|spotify)"
 
 _EN: list[tuple[re.Pattern[str], str, str]] = [
-    (re.compile(rf"^(?:play|resume|start|unpause)(?:\s+{_MEDIA_NOUN})?(?:\s+(?:on|in)\s+spotify)?$", re.I), caps.MEDIA_PLAYBACK, "play"),
+    (re.compile(rf"^(?:play|resume|start|unpause)(?:\s+{_MEDIA_NOUN}|\s+(?:something|anything)|\s+some\s+music)?(?:\s+(?:on|in)\s+spotify)?$", re.I), caps.MEDIA_PLAYBACK, "play"),
     (re.compile(rf"^(?:pause|stop)(?:\s+{_MEDIA_NOUN})(?:\s+(?:on|in)\s+spotify)?$|^pause$", re.I), caps.MEDIA_PLAYBACK, "pause"),
     (re.compile(r"^(?:(?:play\s+)?(?:the\s+)?next(?:\s+(?:song|track))?|skip(?:\s+(?:this\s+)?(?:song|track))?)$", re.I), caps.MEDIA_PLAYBACK, "next"),
     (re.compile(r"^(?:(?:play\s+)?(?:the\s+)?(?:previous|last)\s+(?:song|track)|previous|go back a (?:song|track))$", re.I), caps.MEDIA_PLAYBACK, "previous"),
@@ -129,7 +131,10 @@ _WINDOW_WORDS = {
     "down": "down", "bigger": "bigger", "larger": "bigger", "smaller": "smaller",
     "چپ": "left", "راست": "right", "بالا": "up", "پایین": "down",
 }  # fmt: skip
-_WINDOW_ANY = re.compile(r"^(?:move|resize|snap|center|centre|maximi[sz]e|make)\s+(?:this|the|my)\s+window\b|^پنجره", re.I)
+_WINDOW_ANY = re.compile(
+    r"^(?:move|resize|snap|center|centre|maximi[sz]e|make)\s+(?:this|the|my)\s+window\b|^پنجره",
+    re.I,
+)
 _IMAGE_NOUN = r"(?:image|picture|photo|illustration|drawing|painting)"
 _IMAGE: list[re.Pattern[str]] = [
     re.compile(rf"^(?:create|generate|make|draw|paint|render)\s+(?:me\s+)?(?:an?\s+)?{_IMAGE_NOUN}\s+(?:of|showing|with)\s+(?P<arg>.+)$", re.I | re.S),
@@ -141,7 +146,9 @@ _OPEN_IMAGE = re.compile(
     r"|^(?:عکس|تصویر|اون)(?:\s+(?:رو|را))?\s+(?:تو|در)\s+(?:preview|پیش‌?\s?نمایش)\s+باز\s+کن$",
     re.I,
 )
-_ZOOM_FA = re.compile(r"^(?P<arg>بزرگ‌?\s?نمایی|زوم)\s+کن$|^(?P<out>کوچیک‌?\s?نمایی)\s+کن$")
+_ZOOM_FA = re.compile(
+    r"^(?P<arg>بزرگ‌?\s?نمایی|زوم)\s+کن$|^(?P<out>کوچیک‌?\s?نمایی)\s+کن$"
+)
 _FA: list[tuple[re.Pattern[str], str, str]] = [
     (re.compile(r"^(?:موزیک|آهنگ|موسیقی|اسپاتیفای)(?:\s+(?:رو|را))?\s+(?:پخش|پلی)\s*کن$|^(?:یه\s+)?(?:موزیک|آهنگ)\s+بذار$"), caps.MEDIA_PLAYBACK, "play"),
     (re.compile(r"^(?:موزیک|آهنگ|موسیقی|اسپاتیفای)(?:\s+(?:رو|را))?\s+(?:قطع|متوقف|استپ|پاز)\s*کن$"), caps.MEDIA_PLAYBACK, "pause"),
@@ -153,9 +160,25 @@ _FA: list[tuple[re.Pattern[str], str, str]] = [
     (re.compile(r"^روی\s+(?P<arg>.+?)\s+کلیک\s*کن$"), caps.MOUSE_CLICK, "click"),
 ]  # fmt: skip
 _SPECIFIC = re.compile(
-    r"^play\s+(?P<q>.+?)\s+(?:on|in|from)\s+spotify$|^play\s+(?:the\s+)?(?:song|artist|album|playlist)\s+(?P<q2>.+)$",
+    r"^play\s+(?:me\s+)?(?:my\s+)?(?:the\s+)?(?:song|artist|album|playlist|track\s+)?\s*"
+    r"(?P<q>(?!(?:the\s+)?(?:next|previous|last)\b).+?)(?:\s+(?:on|in|from)\s+spotify)?$",
     re.I,
 )
+_SPECIFIC_FA = re.compile(
+    r"^(?P<q>.+?)\s+(?:رو|را)\s+(?:از\s+اسپاتیفای\s+|توی\s+اسپاتیفای\s+)?(?:پخش|پلی)\s*کن$"
+)
+_SPOTIFY_SEARCH = re.compile(
+    r"^(?:search|look\s+up|find)(?:\s+(?P<where2>spotify))?(?:\s+for)?\s+(?P<q>.+?)(?:\s+(?:on|in)\s+(?P<where>spotify))?$",
+    re.I,
+)
+# "Play a game with me", "play devil's advocate": not music.
+_NOT_MUSIC = re.compile(
+    r"\b(?:game|games|with\s+(?:me|us|you)|chess|cards?|tag|catch|along|pretend|tricks?|"
+    r"video|movie|film|youtube|guitar|piano|drums|role[\s-]?play|quiz|trivia|round|match|"
+    r"devil'?s\s+advocate|dumb|nice|fair|it\s+safe|a\s+joke|again)\b",
+    re.I,
+)
+_WEBBY = re.compile(r"\b(?:web|google|internet|online|duckduckgo|website|news)\b", re.I)
 _COMPOUND = re.compile(
     r"^(?:open|launch)\s+(?P<app>.+?)\s+and\s+(?:then\s+)?(?:open|go\s+to|show(?:\s+me)?)\s+(?P<what>.+)$",
     re.I,
@@ -232,10 +255,16 @@ def parse_intent(text: str) -> Intent | None:
         groups = match.groupdict()
         argument = groups.get("arg") or groups.get("arg2")
         return Intent(capability, verb, argument.strip() if argument else None)
-    specific = _SPECIFIC.match(said)
+    specific = _SPECIFIC.match(said) or _SPECIFIC_FA.match(said)
     if specific:
-        query = specific.group("q") or specific.group("q2")
-        return Intent(caps.MEDIA_SPECIFIC, "play_specific", query)
+        query = specific.group("q").strip()
+        if query and len(query.split()) <= 10 and not _NOT_MUSIC.search(query):
+            return Intent(caps.MEDIA_SPECIFIC, "play_specific", query[:200])
+    search = _SPOTIFY_SEARCH.match(said)
+    if search and not _WEBBY.search(search.group("q")):
+        query = search.group("q").strip()
+        if search.group("where") or search.group("where2") or tasks.music_query(query):
+            return Intent(caps.MEDIA_SPECIFIC, "search", query[:200])
     return None
 
 
@@ -263,8 +292,15 @@ class CdiRouter:
         registry: CapabilityRegistry | None = None,
         clock: Callable[[], datetime] | None = None,
         images: Any = None,
+        signal: Callable[[str, str, str, str], Any] | None = None,
+        sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self.apps = apps
+        # Self-improvement: recurring product failures become signals
+        # (never a security change; the engine only records proposals).
+        self.signal = signal
+        self._sleep = sleep
+        self._task_app: str | None = None
         self.control = apps.control
         self.spotify = spotify
         self.input = input_backend
@@ -289,9 +325,11 @@ class CdiRouter:
 
     def sync_grants(self) -> None:
         """COMPUTER grants per owner-allowed app, ONLY when the owner turned
-        in-app control on. Mouse/screen steps are confirmed each time unless
-        Power User mode is on (or the app itself is confirm-each-time);
-        keyboard is HIGH and always confirmed by policy."""
+        in-app control on. Mouse and window steps are confirmed each time
+        unless the owner chose Power User (or the app itself is
+        confirm-each-time). Keyboard is HIGH and always confirmed; password
+        fields, destructive shortcuts, control characters and oversized text
+        are refused in every mode."""
 
         grants, principal = self.control.grants, self.control.principal
         now = self.control.clock()
@@ -311,6 +349,8 @@ class CdiRouter:
                 ("screen", PermissionAction.READ, state == "confirm"),
                 ("mouse", PermissionAction.WRITE, state == "confirm" or not power),
                 ("window", PermissionAction.WRITE, state == "confirm" or not power),
+                # Keyboard is HIGH in the PermissionEngine policy: confirmed
+                # every time in every mode (Power User never lifts HIGH).
                 ("keyboard", PermissionAction.EXECUTE, True),
             ):
                 self._seq += 1
@@ -360,10 +400,7 @@ class CdiRouter:
                 caps.MEDIA_PLAYBACK, SPOTIFY if self.spotify else None
             ),
         )
-        reg.register(
-            caps.MEDIA_SPECIFIC,
-            lambda: CapabilityStatus(caps.MEDIA_SPECIFIC, False, "not_configured"),
-        )
+        reg.register(caps.MEDIA_SPECIFIC, self._specific_cap)
         for name in (
             caps.MOUSE_CLICK,
             caps.SCROLL,
@@ -378,6 +415,18 @@ class CdiRouter:
         for name in (caps.WINDOW_MOVE, caps.VIEW_ZOOM):
             reg.register(name, functools.partial(self._input_cap, name))
         reg.register(caps.IMAGE_GENERATE, self._image_cap)
+
+    def _specific_cap(self) -> CapabilityStatus:
+        """Search/play a specific song: Spotify's search link plus a verified
+        press of the result's Play button (Accessibility)."""
+
+        app = self._app_cap(caps.MEDIA_SPECIFIC, SPOTIFY if self.spotify else None)
+        if not app.available or self.input is None:
+            return app
+        granted = self.input.accessibility_granted()
+        return CapabilityStatus(
+            caps.MEDIA_SPECIFIC, bool(granted), None if granted else "os_permission"
+        )
 
     def _image_cap(self) -> CapabilityStatus:
         if self.images is None:
@@ -428,6 +477,19 @@ class CdiRouter:
         self, text: str, language: str | None = "en", execution_id: str | None = None
     ) -> AppCommandOutcome | None:
         fa = language == "fa"
+        steps = tasks.plan(
+            clean(text), resolve_app=self.apps._app, parse_intent=parse_intent
+        )
+        if steps:
+            self._task_app = None
+            result = self._run_steps(steps, 0, None)
+            if (
+                result.status is ActionStatus.CONFIRM_REQUIRED
+                and execution_id
+                and result.confirmation_id
+            ):
+                _remember(self._by_execution, execution_id, result.confirmation_id)
+            return AppCommandOutcome(self._app_result(result), reply(result, fa))
         intent = parse_intent(text)
         if intent is not None and intent.capability == caps.IMAGE_OPEN:
             return self._open_image(language, execution_id)
@@ -435,7 +497,9 @@ class CdiRouter:
             routed = self._route_open(text, language, execution_id)
             if routed is not None:
                 return routed
-            return self.apps.handle(text, language, execution_id)
+            return self._verified_open(
+                self.apps.handle(text, language, execution_id), fa
+            )
         result = self._execute(intent, None)
         if (
             result.status is ActionStatus.CONFIRM_REQUIRED
@@ -444,6 +508,280 @@ class CdiRouter:
         ):
             _remember(self._by_execution, execution_id, result.confirmation_id)
         return AppCommandOutcome(self._app_result(result), reply(result, fa))
+
+    def _verified_open(
+        self, outcome: AppCommandOutcome | None, fa: bool
+    ) -> AppCommandOutcome | None:
+        """ "Opened X" only when X is really running (LaunchServices; no
+        permission needed), never because ``open`` exited 0."""
+
+        if (
+            outcome is None
+            or outcome.result.status != "ok"
+            or not outcome.result.bundle_id
+            or self.input is None
+            or not hasattr(self.input, "running")
+        ):
+            return outcome
+        if self._wait_running(outcome.result.bundle_id) is not None:
+            return outcome
+        app = outcome.result.app_name or "the app"
+        failed = AppActionResult(
+            "failed", outcome.result.bundle_id, outcome.result.app_name
+        )
+        return AppCommandOutcome(
+            failed, f"{app} باز نشد." if fa else f"{app} didn't open."
+        )
+
+    def _wait_running(self, bundle_id: str, seconds: float = 8.0) -> Any:
+        if self.input is None or not hasattr(self.input, "running"):
+            return None
+        deadline = time.monotonic() + seconds
+        while True:
+            app = self.input.running(bundle_id)
+            if app is not None or time.monotonic() >= deadline:
+                return app
+            self._sleep(0.25)
+
+    # ------------------------------------------------- multi-step tasks
+
+    def _run_steps(
+        self, steps: list[tasks.Step], start: int, confirmation_id: str | None
+    ) -> CdiResult:
+        """OBSERVE -> ACT -> VERIFY, one closed step at a time, each through
+        the PermissionEngine; stop at the first failure, block or approval
+        (an approval resumes the task from that step)."""
+
+        last: CdiResult | None = None
+        for index in range(start, len(steps)):
+            cid = confirmation_id if index == start else None
+            result = self._step(steps[index], cid)
+            if result.status is ActionStatus.CONFIRM_REQUIRED:
+                if result.confirmation_id:
+                    _remember(
+                        self._pending,
+                        result.confirmation_id,
+                        _Pending(
+                            functools.partial(self._resume, steps, index),
+                            result.bundle_id,
+                        ),
+                    )
+                return result
+            if result.status is not ActionStatus.SUCCESS:
+                return result
+            last = result
+        return last or CdiResult("task", ActionStatus.FAILED, reason="failed")
+
+    def _resume(self, steps: list[tasks.Step], index: int, cid: str) -> CdiResult:
+        return self._run_steps(steps, index, cid)
+
+    def _step(self, step: tasks.Step, cid: str | None) -> CdiResult:
+        if step.kind == "open":
+            return self._open_app(step.argument, cid)
+        if step.kind == "wait":
+            self._sleep(min(5.0, float(step.argument or 1)))
+            return CdiResult("task.wait", ActionStatus.SUCCESS)
+        if step.kind == "play_query":
+            return self._play_query(step.argument, cid)
+        if step.kind == "spotify_search":
+            return self._spotify_search(step.argument, cid)
+        if step.kind == "web_search":
+            return self._web_search(step.argument, cid)
+        intent = Intent(step.capability, step.verb, step.argument or None)
+        if intent.capability in (caps.MEDIA_PLAYBACK, caps.MEDIA_SPECIFIC):
+            return self._execute(intent, cid)
+        return self._computer(intent, cid, bundle_hint=self._task_app)
+
+    def _open_app(self, bundle_id: str, cid: str | None) -> CdiResult:
+        launched = self.control.launch(bundle_id, None, confirmation_id=cid)
+        if launched.status == "confirmation_required":
+            return self._confirm(
+                "app.open", launched, lambda c: self._open_app(bundle_id, c)
+            )
+        if launched.status != "ok":
+            return CdiResult(
+                "app.open",
+                ActionStatus.DENIED
+                if launched.status == "denied"
+                else ActionStatus.FAILED,
+                launched.app_name,
+                bundle_id,
+                "app_not_allowed" if launched.status == "denied" else "failed",
+            )
+        if self.input is not None and hasattr(self.input, "running"):
+            if self._wait_running(bundle_id) is None:
+                return CdiResult(
+                    "app.open",
+                    ActionStatus.FAILED,
+                    launched.app_name,
+                    bundle_id,
+                    "not_opened",
+                )
+            self._sleep(0.6)  # let its window come up before the next step
+        self._task_app = bundle_id
+        return CdiResult("app.open", ActionStatus.SUCCESS, launched.app_name, bundle_id)
+
+    def _web_search(self, query: str, cid: str | None) -> CdiResult:
+        browser = self.apps._browser()
+        if browser is None:
+            return CdiResult(
+                "browser.search", ActionStatus.NOT_AVAILABLE, reason="no_browser"
+            )
+        url = f"https://duckduckgo.com/?q={quote_plus(query[:200])}"
+        launched = self.control.launch(
+            browser, url, target_label=f"search: {query[:60]}", confirmation_id=cid
+        )
+        if launched.status == "confirmation_required":
+            return self._confirm(
+                "browser.search", launched, lambda c: self._web_search(query, c)
+            )
+        if launched.status != "ok":
+            return CdiResult(
+                "browser.search",
+                ActionStatus.DENIED,
+                launched.app_name,
+                browser,
+                "app_not_allowed",
+            )
+        self._task_app = browser
+        return CdiResult(
+            "browser.search", ActionStatus.SUCCESS, launched.app_name, browser,
+            detail={"query": query[:80]},
+        )  # fmt: skip
+
+    # ------------------------------------------------- Spotify search/play
+
+    def _spotify_ready(
+        self, action: str, verb: str, cid: str | None, retry: Callable[[str], CdiResult]
+    ) -> CdiResult | None:
+        if self.spotify is None or self.control.catalog.get(SPOTIFY) is None:
+            return CdiResult(
+                action, ActionStatus.NOT_AVAILABLE, "Spotify", SPOTIFY, "not_installed"
+            )
+        decision = self.control.authorize(SPOTIFY, verb, confirmation_id=cid)
+        if decision.status == "confirmation_required":
+            return self._confirm(action, decision, retry)
+        if decision.status != "ok":
+            return CdiResult(
+                action, ActionStatus.DENIED, "Spotify", SPOTIFY, "app_not_allowed"
+            )
+        return None
+
+    def _search_link(self, query: str) -> bool:
+        uri = "spotify:search:" + quote(query[:200], safe="")
+        return bool(self.control.launcher.open(SPOTIFY, uri))
+
+    def _spotify_search(self, query: str, cid: str | None) -> CdiResult:
+        action = "spotify.search"
+        blocked = self._spotify_ready(
+            action, "Search", cid, lambda c: self._spotify_search(query, c)
+        )
+        if blocked is not None:
+            return blocked
+        if not self._search_link(query):
+            return CdiResult(action, ActionStatus.FAILED, "Spotify", SPOTIFY, "failed")
+        app = self._wait_running(SPOTIFY)
+        if self.input is not None and hasattr(self.input, "running") and app is None:
+            return CdiResult(
+                action, ActionStatus.FAILED, "Spotify", SPOTIFY, "not_opened"
+            )
+        self._task_app = SPOTIFY
+        return CdiResult(
+            action,
+            ActionStatus.SUCCESS,
+            "Spotify",
+            SPOTIFY,
+            detail={"query": query[:80]},
+        )
+
+    def _play_query(self, query: str, cid: str | None) -> CdiResult:
+        """Search Spotify, press the top result's Play button (structured
+        Accessibility action), then VERIFY the player is playing something
+        new. Never "Playing" on an exit code."""
+
+        action = "spotify.play_query"
+        blocked = self._spotify_ready(
+            action, "Play a search result", cid, lambda c: self._play_query(query, c)
+        )
+        if blocked is not None:
+            return blocked
+        assert self.spotify is not None
+        if self.input is None or not self.input.accessibility_granted():
+            self._report(
+                "spotify_play_query",
+                "Spotify: play a specific song needs Accessibility",
+            )
+            return CdiResult(
+                action,
+                ActionStatus.NOT_AVAILABLE,
+                "Spotify",
+                SPOTIFY,
+                "accessibility_required",
+            )
+        before = self.spotify.run("now_playing")
+        if not before.ok and before.reason == "automation_required":
+            return CdiResult(
+                action,
+                ActionStatus.NOT_AVAILABLE,
+                "Spotify",
+                SPOTIFY,
+                "automation_required",
+            )
+        if not self._search_link(query):
+            return CdiResult(action, ActionStatus.FAILED, "Spotify", SPOTIFY, "failed")
+        app = self._wait_running(SPOTIFY)
+        if app is None:
+            return CdiResult(
+                action, ActionStatus.FAILED, "Spotify", SPOTIFY, "not_opened"
+            )
+        self._task_app = SPOTIFY
+        pressed = None
+        for _ in range(24):  # the results page loads asynchronously (~12 s max)
+            self._sleep(0.5)
+            try:
+                pressed = self.input.ui_press(app.pid, query, play=True)
+            except Exception:
+                pressed = None
+            if pressed:
+                break
+        if not pressed:
+            self._report(
+                "spotify_play_query", "Spotify: couldn't find a result to play"
+            )
+            return CdiResult(
+                action, ActionStatus.FAILED, "Spotify", SPOTIFY, "result_not_found"
+            )
+        after = before
+        for _ in range(16):
+            self._sleep(0.4)
+            after = self.spotify.run("now_playing")
+            if (
+                after.ok
+                and after.state == "playing"
+                and (after.track_id != before.track_id or before.state != "playing")
+            ):
+                detail = {
+                    k: v
+                    for k, v in (("track", after.track), ("artist", after.artist))
+                    if v
+                }
+                return CdiResult(
+                    action, ActionStatus.SUCCESS, "Spotify", SPOTIFY, detail=detail
+                )
+        self._report(
+            "spotify_play_query", "Spotify: pressed Play but playback didn't start"
+        )
+        return CdiResult(
+            action, ActionStatus.FAILED, "Spotify", SPOTIFY, "not_verified"
+        )
+
+    def _report(self, key: str, title: str) -> None:
+        if self.signal is None:
+            return
+        try:
+            self.signal("tool_failure", "cdi", key, title)
+        except Exception:
+            return
 
     def _route_open(
         self, text: str, language: str | None, execution_id: str | None
@@ -485,15 +823,23 @@ class CdiRouter:
         if reason is None and latest is None:
             reason = "no_image"
         if reason is not None or latest is None:
-            result = CdiResult(caps.IMAGE_OPEN, ActionStatus.NOT_AVAILABLE, reason=reason)
+            result = CdiResult(
+                caps.IMAGE_OPEN, ActionStatus.NOT_AVAILABLE, reason=reason
+            )
             return AppCommandOutcome(self._app_result(result), reply(result, fa))
         path = images.path(latest.image_id)
         if self.control.catalog.get(PREVIEW) is None or path is None:
             result = CdiResult(
-                caps.IMAGE_OPEN, ActionStatus.NOT_AVAILABLE, "Preview", PREVIEW, "not_installed"
+                caps.IMAGE_OPEN,
+                ActionStatus.NOT_AVAILABLE,
+                "Preview",
+                PREVIEW,
+                "not_installed",
             )
             return AppCommandOutcome(self._app_result(result), reply(result, fa))
-        outcome = self._launch(PREVIEW, str(path), "generated image", language, execution_id)
+        outcome = self._launch(
+            PREVIEW, str(path), "generated image", language, execution_id
+        )
         if outcome.result.status != "ok":
             return outcome
         # Verify: an exit code is not proof. With Accessibility, Preview must
@@ -501,7 +847,11 @@ class CdiRouter:
         if self.input is not None and self.input.accessibility_granted():
             if not self.input.has_window(PREVIEW):
                 result = CdiResult(
-                    caps.IMAGE_OPEN, ActionStatus.FAILED, "Preview", PREVIEW, "not_verified_open"
+                    caps.IMAGE_OPEN,
+                    ActionStatus.FAILED,
+                    "Preview",
+                    PREVIEW,
+                    "not_verified_open",
                 )
                 return AppCommandOutcome(self._app_result(result), reply(result, fa))
             return outcome
@@ -550,13 +900,9 @@ class CdiRouter:
         if intent.capability == caps.MEDIA_PLAYBACK:
             return self._media(intent.verb, confirmation_id)
         if intent.capability == caps.MEDIA_SPECIFIC:
-            return CdiResult(
-                caps.MEDIA_SPECIFIC,
-                ActionStatus.NOT_AVAILABLE,
-                "Spotify",
-                SPOTIFY,
-                "spotify_not_connected",
-            )
+            if intent.verb == "search":
+                return self._spotify_search(intent.argument or "", confirmation_id)
+            return self._play_query(intent.argument or "", confirmation_id)
         if intent.capability == caps.WINDOW_MOVE and intent.argument == "unknown":
             return CdiResult(
                 caps.WINDOW_MOVE, ActionStatus.NOT_AVAILABLE, reason="window_phrase"
@@ -570,7 +916,9 @@ class CdiRouter:
 
         action = caps.IMAGE_GENERATE
         if self.images is None:
-            return CdiResult(action, ActionStatus.NOT_AVAILABLE, reason="image_unavailable")
+            return CdiResult(
+                action, ActionStatus.NOT_AVAILABLE, reason="image_unavailable"
+            )
         width, height = self.images.resolution()
         result = self.images.generate(ImageGenerationRequest(prompt, width, height))
         if result.status == "running":
@@ -622,7 +970,12 @@ class CdiRouter:
         )
 
     def _computer(
-        self, intent: Intent, confirmation_id: str | None, point: Any = None
+        self,
+        intent: Intent,
+        confirmation_id: str | None,
+        point: Any = None,
+        *,
+        bundle_hint: str | None = None,
     ) -> CdiResult:
         action = intent.capability
         if self.input is None:
@@ -633,7 +986,11 @@ class CdiRouter:
             return CdiResult(
                 action, ActionStatus.NOT_AVAILABLE, reason="accessibility_required"
             )
-        target = self.input.target_app(frozenset({SAM_BUNDLE}))
+        target = None
+        if bundle_hint and hasattr(self.input, "running"):
+            target = self.input.running(bundle_hint)
+        if target is None:
+            target = self.input.target_app(frozenset({SAM_BUNDLE}))
         if target is None:
             return CdiResult(action, ActionStatus.NOT_AVAILABLE, reason="no_target_app")
         app = self.control.catalog.get(target.bundle_id)
@@ -667,7 +1024,23 @@ class CdiRouter:
                     target.bundle_id,
                     "invalid_shortcut",
                 )
-        if verb in ("click", "double_click", "right_click") and point is None:
+        if verb == "type" and self._secure_field(target.pid):
+            # Never type into a password field: refused before even asking.
+            return CdiResult(
+                action, ActionStatus.DENIED, name, target.bundle_id, "password_field"
+            )
+        structured = False
+        if verb == "click" and point is None and hasattr(self.input, "ui_has"):
+            # Structured first: an Accessibility element this phrase names.
+            try:
+                structured = bool(self.input.ui_has(target.pid, argument))
+            except Exception:
+                structured = False
+        if (
+            verb in ("click", "double_click", "right_click")
+            and point is None
+            and not structured
+        ):
             point_or_result = self._locate(intent, target, name, confirmation_id)
             if isinstance(point_or_result, CdiResult):
                 return point_or_result
@@ -703,9 +1076,28 @@ class CdiRouter:
             return CdiResult(
                 action, ActionStatus.DENIED, name, target.bundle_id, reason
             )
+        if verb == "type" and self._secure_field(target.pid):
+            # Checked again right before typing (focus may have moved).
+            return CdiResult(
+                action, ActionStatus.DENIED, name, target.bundle_id, "password_field"
+            )
+        before_ui = (
+            self._ui_signature(target.pid)
+            if verb in ("click", "double_click", "right_click")
+            else None
+        )
         try:
             self.input.activate(target.bundle_id)
-            if verb == "scroll":
+            if structured:
+                if not self.input.ui_press(target.pid, argument):
+                    return CdiResult(
+                        action,
+                        ActionStatus.FAILED,
+                        name,
+                        target.bundle_id,
+                        "target_not_found",
+                    )
+            elif verb == "scroll":
                 self.input.scroll(-5 if argument in ("down", "پایین") else 5)
             elif verb == "type":
                 self.input.type_text(argument)
@@ -728,12 +1120,38 @@ class CdiRouter:
             return CdiResult(
                 action, ActionStatus.FAILED, name, target.bundle_id, "execution_failed"
             )
-        # Verify: the action landed in the app the owner allowed.
+        # Verify: the action landed in the app the owner allowed...
         after = self.input.target_app(frozenset({SAM_BUNDLE}))
         if after is None or after.bundle_id != target.bundle_id:
             return CdiResult(
                 action, ActionStatus.FAILED, name, target.bundle_id, "focus_changed"
             )
+        # ...and did what it claims: typed text is in the focused field; a
+        # click changed the window. Never success on an exit code alone.
+        if verb == "type" and hasattr(self.input, "focused_text"):
+            self._sleep(0.3)
+            try:
+                shown = self.input.focused_text(target.pid)
+            except Exception:
+                shown = None
+            if shown is not None and argument not in shown:
+                return CdiResult(
+                    action,
+                    ActionStatus.FAILED,
+                    name,
+                    target.bundle_id,
+                    "not_verified_type",
+                )
+        if before_ui is not None:
+            self._sleep(0.5)
+            if self._ui_signature(target.pid) == before_ui:
+                return CdiResult(
+                    action,
+                    ActionStatus.FAILED,
+                    name,
+                    target.bundle_id,
+                    "not_verified_click",
+                )
         return CdiResult(
             action,
             ActionStatus.SUCCESS,
@@ -741,6 +1159,22 @@ class CdiRouter:
             target.bundle_id,
             detail={"verb": verb, "what": argument[:80] if verb != "type" else ""},
         )
+
+    def _secure_field(self, pid: int) -> bool:
+        if self.input is None or not hasattr(self.input, "focused_secure"):
+            return False
+        try:
+            return bool(self.input.focused_secure(pid))
+        except Exception:
+            return True  # unknown focus: fail closed for typing
+
+    def _ui_signature(self, pid: int) -> str | None:
+        if self.input is None or not hasattr(self.input, "ui_signature"):
+            return None
+        try:
+            return str(self.input.ui_signature(pid))
+        except Exception:
+            return None
 
     def _move_window(self, pid: int, op: str) -> str | None:
         """Plan a clamped frame, apply it, READ IT BACK; None = verified."""
@@ -956,6 +1390,28 @@ def reply(result: CdiResult, fa: bool) -> str:
             )
             joiner = " از " if fa else " by "
             return f"{prefix}: {d['track']}{joiner}{d.get('artist', '')}."
+        d = result.detail
+        if result.action == "spotify.play_query":
+            if d.get("track"):
+                by = (" از " if fa else " by ") + d["artist"] if d.get("artist") else ""
+                return (
+                    f"در حال پخش: {d['track']}{by}."
+                    if fa
+                    else f"Playing {d['track']}{by}."
+                )
+            return "پخش شد." if fa else "Playing."
+        if result.action == "spotify.search":
+            q = d.get("query", "")
+            return (
+                f"«{q}» رو در اسپاتیفای جستجو کردم."
+                if fa
+                else f"Showing {q} in Spotify."
+            )
+        if result.action == "browser.search":
+            q = d.get("query", "")
+            return f"«{q}» رو جستجو کردم." if fa else f"Searched for {q}."
+        if result.action == "app.open":
+            return f"{app} باز شد." if fa else f"Opened {app}."
         if result.action == caps.IMAGE_GENERATE:
             model = result.detail.get("model") or "the local model"
             return (
@@ -986,10 +1442,10 @@ _DONE_EN = {
     "spotify.next": "Next track.",
     "spotify.previous": "Previous track.",
     caps.SCROLL: "Scrolled.",
-    caps.MOUSE_CLICK: "Clicked it.",
-    caps.KEYBOARD_TYPE: "Typed it.",
+    caps.MOUSE_CLICK: "Clicked.",
+    caps.KEYBOARD_TYPE: "Typed.",
     caps.KEYBOARD_SHORTCUT: "Done.",
-    caps.WINDOW_MOVE: "Done. The window is in place.",
+    caps.WINDOW_MOVE: "Done.",
     caps.VIEW_ZOOM: "Zoomed.",
 }
 _DONE_FA = {
@@ -1006,15 +1462,20 @@ _DONE_FA = {
 }
 _REASONS_EN = {
     "not_installed": "{app} isn't installed on this Mac.",
-    "app_not_allowed": "I don't have permission to control {app} yet. You can allow it in Settings → Access & Permissions → Applications.",
-    "automation_required": "macOS needs your OK first: allow Sam to control {app} in System Settings → Privacy & Security → Automation, then ask again.",
-    "spotify_not_connected": "Playing a specific song needs the Spotify connection, which isn't set up yet. I can play, pause, skip or go back.",
+    "app_not_allowed": "{app} isn't allowed. Enable it in Permissions.",
+    "automation_required": "macOS needs your OK first: allow Sam to control {app} in Permissions (Automation).",
+    "spotify_not_connected": "Playing a specific song isn't set up yet.",
+    "not_opened": "{app} didn't open.",
+    "result_not_found": "I searched Spotify but couldn't find something to play.",
+    "password_field": "That's a password field. I won't type there.",
+    "not_verified_type": "I typed it, but the text didn't appear.",
+    "not_verified_click": "I clicked it, but nothing changed.",
     "not_supported": "That isn't supported on this Mac.",
     "window_phrase": "I can center the window, move it to an edge or a half, make it bigger or smaller, fill the screen, or resize it to a size like 1200x800.",
     "no_window": "{app} has no window in front to arrange.",
     "window_refused": "{app} didn't let me move its window.",
     "window_not_moved": "{app} kept its window where it was (it may have a fixed size).",
-    "not_verified": "Spotify didn't respond: the playback state didn't change. If nothing is queued, pick something in Spotify first.",
+    "not_verified": "Spotify didn't start playing. If nothing is queued, tell me what to play.",
     "creative_mode_off": "Local Creative Mode is off. Turn it on in Create → Image to make images on this Mac.",
     "model_not_installed": "The on-device image model isn't installed yet. You can install it in Create → Image.",
     "prohibited_content": "I won't create that image.",
@@ -1024,9 +1485,9 @@ _REASONS_EN = {
     "not_verified_open": "I asked {app} to open it, but no window appeared.",
     "image_in_progress": "The image is still being created. Ask again in a moment.",
     "no_image": "There's no generated image yet. Ask me to create one first.",
-    "control_off": "In-app control is off. Turn on “Let Sam control allowed apps” in Settings → Access & Permissions → Applications.",
-    "accessibility_required": "Sam needs Accessibility permission to click and type. Open System Settings → Privacy & Security → Accessibility and turn on Sam.",
-    "screen_recording_required": "To find things on screen, Sam needs Screen Recording permission in System Settings → Privacy & Security.",
+    "control_off": "In-app control is off. Turn it on in Permissions.",
+    "accessibility_required": "Sam needs Accessibility permission for that. Turn it on in Permissions.",
+    "screen_recording_required": "Sam needs Screen Recording permission for that. Turn it on in Permissions.",
     "no_target_app": "I couldn't tell which app you mean. Bring it to the front and ask again.",
     "target_not_found": "I couldn't find that on the screen in {app}.",
     "vision_unavailable": "Finding things on screen needs a local vision model, which isn't running.",
@@ -1041,7 +1502,12 @@ _REASONS_EN = {
 }
 _REASONS_FA = {
     "not_installed": "{app} روی این مک نصب نیست.",
-    "app_not_allowed": "هنوز اجازه‌ی کنترل {app} رو ندارم. می‌تونید در تنظیمات ← دسترسی‌ها ← برنامه‌ها اجازه بدید.",
+    "app_not_allowed": "{app} مجاز نیست. در دسترسی‌ها فعالش کنید.",
+    "not_opened": "{app} باز نشد.",
+    "result_not_found": "در اسپاتیفای جستجو کردم ولی چیزی برای پخش پیدا نکردم.",
+    "password_field": "اینجا فیلد رمزه؛ توش تایپ نمی‌کنم.",
+    "not_verified_type": "تایپ کردم ولی متن نشون داده نشد.",
+    "not_verified_click": "کلیک کردم ولی چیزی عوض نشد.",
     "automation_required": "اول باید در تنظیمات سیستم ← حریم خصوصی ← Automation اجازه بدید سام {app} رو کنترل کنه.",
     "spotify_not_connected": "پخش یه آهنگ مشخص به اتصال اسپاتیفای نیاز داره که هنوز تنظیم نشده. می‌تونم پخش، توقف یا رد کنم.",
     "not_supported": "این کار روی این مک پشتیبانی نمی‌شه.",

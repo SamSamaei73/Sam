@@ -128,7 +128,7 @@ describe("Persian / RTL rendering", () => {
     await user.click(screen.getByRole("button", { name: "Type to Sam" }));
     await user.type(screen.getByLabelText("Message Sam"), "hello");
     await user.click(screen.getByRole("button", { name: "Send message" }));
-    await waitFor(() => expect(bridge.chat).toHaveBeenCalledWith("hello", "fa", "normal"));
+    await waitFor(() => expect(bridge.chat).toHaveBeenCalledWith("hello", "fa", "normal", expect.stringMatching(/^[0-9a-f]{32}$/)));
     expect(JSON.parse(window.localStorage.getItem("sam.ui.prefs.v1") ?? "{}").responseLanguage).toBe("fa");
   });
 });

@@ -58,6 +58,17 @@ _PACKAGE_SUFFIXES = frozenset(
 )
 
 
+# A default folder the owner removed is remembered with this marker (never a
+# real path: real ones are absolute), so "Remove" / "Revoke all" really
+# revoke Desktop, Documents and Downloads too.
+REMOVED = "(removed)"
+
+
+def _merge(stored: dict[str, str]) -> dict[str, str]:
+    merged = {**default_places(), **stored}
+    return {n: p for n, p in merged.items() if p != REMOVED}
+
+
 def default_places() -> dict[str, str]:
     home = Path.home()
     return {
@@ -100,12 +111,15 @@ class InMemoryAppAccessStore:
             self._states[bundle_id] = state
 
     def places(self) -> dict[str, str]:
-        return {**default_places(), **self._places}
+        return _merge(self._places)
 
     def set_place(self, name: str, path: str | None) -> None:
         _check_place(name)
         if path is None:
-            self._places.pop(name, None)
+            if name in default_places():
+                self._places[name] = REMOVED
+            else:
+                self._places.pop(name, None)
             return
         if len(self._places) >= MAX_PLACES:
             raise ValueError("too many places")
@@ -139,13 +153,16 @@ class SQLiteAppAccessStore:
 
     def places(self) -> dict[str, str]:
         rows = self._db.query("SELECT name, path FROM app_places")
-        return {**default_places(), **{str(n): str(p) for n, p in rows}}
+        return _merge({str(n): str(p) for n, p in rows})
 
     def set_place(self, name: str, path: str | None) -> None:
         _check_place(name)
         if path is None:
-            self._db.execute("DELETE FROM app_places WHERE name = ?", (name,))
-            return
+            if name in default_places():
+                path = REMOVED  # remembered, so the default stays revoked
+            else:
+                self._db.execute("DELETE FROM app_places WHERE name = ?", (name,))
+                return
         self._db.execute(
             "INSERT INTO app_places (name, path, updated_at) VALUES (?, ?, ?) "
             "ON CONFLICT(name) DO UPDATE SET path = excluded.path, "

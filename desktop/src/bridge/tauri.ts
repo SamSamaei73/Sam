@@ -25,8 +25,13 @@ async function call<T>(command: string, args?: Record<string, unknown>): Promise
 
 export const tauriBridge: SamBridge = {
   status: () => call("sam_status"),
-  chat: (message, language, privacy) =>
-    call("sam_chat", { message, language: language ?? "auto", privacy: privacy ?? "normal" }),
+  chat: (message, language, privacy, threadId) =>
+    call("sam_chat", {
+      message,
+      language: language ?? "auto",
+      privacy: privacy ?? "normal",
+      threadId: threadId ?? null,
+    }),
   knowledgeList: () => call("sam_knowledge_list"),
   knowledgeQuery: (query) => call("sam_knowledge_query", { query }),
   knowledgeIngest: ({ name, resourceType, contentBase64, confirmationId }) =>
@@ -48,7 +53,7 @@ export const tauriBridge: SamBridge = {
   activity: () => call("sam_activity"),
   decideConfirmation: (confirmationId, approved, stepUp) =>
     call("sam_decide_confirmation", { confirmationId, approved, stepUp: stepUp ?? null }),
-  voiceUtterance: (audioBase64, confirmationId, language, handsFree, conversationId, streamId) =>
+  voiceUtterance: (audioBase64, confirmationId, language, handsFree, conversationId, streamId, threadId) =>
     call("sam_voice_utterance", {
       audioBase64,
       confirmationId: confirmationId ?? null,
@@ -56,6 +61,7 @@ export const tauriBridge: SamBridge = {
       handsFree: handsFree ?? false,
       conversationId: conversationId ?? null,
       streamId: streamId ?? null,
+      threadId: threadId ?? null,
     }),
   voiceStream: (streamId, after) => call("sam_voice_stream", { streamId, after }),
   setReasoningMode: (mode) => call("sam_models_mode", { mode }),
@@ -76,8 +82,10 @@ export const tauriBridge: SamBridge = {
   libraryReindex: (resourceId) => call("sam_library_reindex", { resourceId }),
   libraryFocus: (resourceIds) => call("sam_library_scope", { resourceIds }),
   libraryInstallSearch: () => call("sam_library_install_model"),
-  endVoiceConversation: (conversationId) =>
-    call("sam_voice_conversation_end", { conversationId: conversationId ?? null }),
+  endVoiceConversation: (conversationId, threadId) =>
+    call("sam_voice_conversation_end", { conversationId: conversationId ?? null, threadId: threadId ?? null }),
+  conversations: (action, threadId, value) =>
+    call("sam_conversations", { action, threadId: threadId ?? null, value: value ?? null }),
   voiceWake: (audioBase64, language = "en") => call("sam_voice_wake", { audioBase64, language }),
   samVoiceStatus: (language) => call("sam_speech_status", { language }),
   setSamVoice: (enabled, externalApproved, language, options) =>
@@ -108,6 +116,7 @@ export const tauriBridge: SamBridge = {
   setAppControl: (change) =>
     call("sam_apps_control", { control: change.control ?? null, powerUser: change.powerUser ?? null }),
   openOsSettings: (permission) => call("sam_apps_os_settings", { permission }),
+  testAccess: (target) => call("sam_apps_test", { target }),
   images: () => call("sam_images"),
   generateImage: (prompt, resolution, regenerateOf) =>
     call("sam_images_generate", { prompt, resolution: resolution ?? null, regenerateOf: regenerateOf ?? null }),

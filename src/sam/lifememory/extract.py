@@ -75,6 +75,13 @@ _PREFER = re.compile(
     r"can'?t\s+stand|don'?t\s+like|do\s+not\s+like|would\s+rather|'d\s+rather)\b\s+(?P<obj>[^.!?؟]{3,160})",
     _I,
 )
+# "I want short answers", "keep your replies brief", "give me detailed responses".
+_ANSWER_STYLE = re.compile(
+    r"\b(?:answers?|repl(?:y|ies)|responses?)\b[^.!?؟]{0,40}\b(?:short|concise|brief|detailed|long)\b"
+    r"|\b(?:short|concise|brief|detailed|long(?:er)?)\s+(?:answers?|repl(?:y|ies)|responses?)\b"
+    r"|جواب\S*\s+(?:کوتاه|مختصر|کامل)",
+    _I,
+)
 _PREFER_FA = _fa(
     r"(?P<obj>[^.!?؟]{2,120}?)\s*(?P<verb>رو\s*ترجیح\s*می\s*دم|ترجیح\s*می\s*دم|"
     r"دوست\s*دارم|خوشم\s*میاد|خوشم\s*نمیاد|بدم\s*میاد|دوست\s*ندارم)"
@@ -308,6 +315,7 @@ def classify(body: str, *, explicit: bool, project: str | None) -> Candidate:
         or _STANDING.match(text)
         or _STANDING_FA.match(text)
         or _ROUTINE_Q.search(text)
+        or _ANSWER_STYLE.search(text)
         or "prefer" in lowered
     ):
         return make(Domain.PREFERENCE, Kind.OWNER_PREFERENCE)

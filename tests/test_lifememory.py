@@ -415,7 +415,8 @@ def test_chat_uses_memory_and_learns_only_from_the_owners_words() -> None:
     reply = bridge.post("/chat", {"message": "Let's continue Sam development: fix the failing test."}).json()
     assert reply["status"] == "ok"
     block = agent.contexts[-1][0]
-    assert block.startswith("OWNER MEMORY") and "routine questions" in block
+    assert block.startswith("RESPONSE STYLE") and "OWNER MEMORY" in block
+    assert "routine questions" in block
     contents = " ".join(m.content for m in bridge.runtime.life_memory.store.all())
     assert "cats" not in contents and "hunter2" not in contents  # Sam's reply is never learned
     labels = [item.label for item in bridge.runtime.activity.items()]

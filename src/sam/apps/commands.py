@@ -441,11 +441,9 @@ def _message(status: str, result: AppActionResult | None, language: str | None) 
         )
     if status == "denied":
         return (
-            f"هنوز اجازه‌ی باز کردن {app} رو ندارم. "
-            "می‌تونید در تنظیمات، بخش برنامه‌ها، اجازه بدید."
+            f"{app} مجاز نیست. در دسترسی‌ها فعالش کنید."
             if fa
-            else f"I don't have permission to open {app} yet. You can allow it in "
-            "Settings → Access & Permissions → Applications."
+            else f"{app} isn't allowed. Enable it in Permissions."
         )
     if status == "which_app":
         return "کدوم برنامه رو باز کنم؟" if fa else "Which app should I open?"

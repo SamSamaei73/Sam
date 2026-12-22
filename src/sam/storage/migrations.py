@@ -476,7 +476,62 @@ V10 = Migration(
     ),
 )
 
-MIGRATIONS: tuple[Migration, ...] = (V1, V2, V3, V4, V5, V6, V7, V8, V9, V10)
+# V11: conversation continuity. Readable History threads and their turns
+# persist on this Mac (owner text + Sam's reply, bounded, secret-looking text
+# never stored) so a New Chat, a sleep or a restart does not reset Sam. Each
+# thread has ONE compact checkpoint (what was discussed, decisions, open
+# items) rebuilt deterministically after each turn. Deleting a thread
+# cascades to its turns and checkpoint. Plus the owner's response style.
+_V11_KEYS = (*_V10_KEYS, "response.style")
+V11 = Migration(
+    11,
+    "conversation_continuity",
+    (
+        """CREATE TABLE owner_settings_v11 (
+            key TEXT PRIMARY KEY CHECK (key IN ("""
+        + ", ".join(f"'{k}'" for k in _V11_KEYS)
+        + """)),
+            value TEXT NOT NULL CHECK (length(value) BETWEEN 1 AND 120),
+            updated_at TEXT NOT NULL
+        )""",
+        """INSERT INTO owner_settings_v11 (key, value, updated_at)
+            SELECT key, value, updated_at FROM owner_settings""",
+        "DROP TABLE owner_settings",
+        "ALTER TABLE owner_settings_v11 RENAME TO owner_settings",
+        """CREATE TABLE conversation_threads (
+            thread_id TEXT PRIMARY KEY CHECK (length(thread_id) BETWEEN 8 AND 64),
+            title TEXT NOT NULL CHECK (length(title) BETWEEN 1 AND 80),
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )""",
+        "CREATE INDEX conversation_threads_recent ON conversation_threads (updated_at)",
+        """CREATE TABLE conversation_turns (
+            seq INTEGER PRIMARY KEY AUTOINCREMENT,
+            thread_id TEXT NOT NULL REFERENCES conversation_threads(thread_id)
+                ON DELETE CASCADE,
+            role TEXT NOT NULL CHECK (role IN ('owner', 'sam')),
+            channel TEXT NOT NULL CHECK (channel IN ('text', 'voice')),
+            content TEXT NOT NULL CHECK (length(content) BETWEEN 1 AND 8000),
+            language TEXT CHECK (language IS NULL OR length(language) <= 8),
+            created_at TEXT NOT NULL
+        )""",
+        "CREATE INDEX conversation_turns_by_thread"
+        " ON conversation_turns (thread_id, seq)",
+        """CREATE TABLE conversation_checkpoints (
+            thread_id TEXT PRIMARY KEY REFERENCES conversation_threads(thread_id)
+                ON DELETE CASCADE,
+            summary TEXT NOT NULL CHECK (length(summary) BETWEEN 1 AND 2000),
+            open_items TEXT NOT NULL CHECK (length(open_items) <= 1000),
+            turn_count INTEGER NOT NULL CHECK (turn_count >= 0),
+            reason TEXT NOT NULL CHECK (length(reason) BETWEEN 1 AND 40),
+            updated_at TEXT NOT NULL
+        )""",
+    ),
+)
+
+MIGRATIONS: tuple[Migration, ...] = (
+    V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11,
+)  # fmt: skip
 CURRENT_VERSION = MIGRATIONS[-1].version
 
 assert [m.version for m in MIGRATIONS] == list(range(1, len(MIGRATIONS) + 1))

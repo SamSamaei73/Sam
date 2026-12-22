@@ -75,6 +75,11 @@ import type {
   VoiceStreamResponse,
   LabLanguage,
   VoiceLabResponse,
+  AccessTestResult,
+  AccessTestTarget,
+  ConversationAction,
+  ConversationsResponse,
+  ResponseStyle,
 } from "./types";
 
 /**
@@ -85,7 +90,8 @@ import type {
  */
 export interface SamBridge {
   status(): Promise<StatusResponse>;
-  chat(message: string, language?: LanguageChoice, privacy?: ChatPrivacy): Promise<ChatResponse>;
+  /** ``threadId``: the History thread (continuity); a lookup handle only. */
+  chat(message: string, language?: LanguageChoice, privacy?: ChatPrivacy, threadId?: string): Promise<ChatResponse>;
   knowledgeList(): Promise<KnowledgeListResponse>;
   knowledgeQuery(query: string): Promise<KnowledgeQueryResponse>;
   knowledgeIngest(input: {
@@ -118,11 +124,15 @@ export interface SamBridge {
     conversationId?: string,
     /** A fresh random id: Sam speaks phrases while it is still thinking. */
     streamId?: string,
+    /** The History thread this turn belongs to (continuity across sleep). */
+    threadId?: string,
   ): Promise<VoiceResponse>;
   /** Speech tickets produced so far for a streamed reply. */
   voiceStream(streamId: string, after: number): Promise<VoiceStreamResponse>;
   /** Erase temporary context; omission also cancels an in-flight first turn. */
-  endVoiceConversation(conversationId?: string): Promise<OperationResult>;
+  endVoiceConversation(conversationId?: string, threadId?: string): Promise<OperationResult>;
+  /** History threads and the owner's response style (continuity). */
+  conversations(action: ConversationAction, threadId?: string, value?: ResponseStyle): Promise<ConversationsResponse>;
   /** Is this short speech segment Sam's name? LOCAL recognizer; one bit back. */
   voiceWake(audioBase64: string, language?: ResponseLanguage): Promise<VoiceWakeResponse>;
   samVoiceStatus(language: ResponseLanguage): Promise<SamVoiceStatus>;
@@ -155,6 +165,8 @@ export interface SamBridge {
   setPlace(name: string, path: string | null): Promise<AppsStatus>;
   setAppControl(change: { control?: boolean; powerUser?: boolean }): Promise<AppsStatus>;
   openOsSettings(permission: OSPermission): Promise<AppsStatus>;
+  /** "Test": a read-only check of one app or macOS permission. */
+  testAccess(target: AccessTestTarget): Promise<AccessTestResult>;
   /** Create → Image: Local Creative Mode, the pinned model and the gallery. */
   images(): Promise<ImagesStatus>;
   generateImage(prompt: string, resolution?: ImageResolution, regenerateOf?: string): Promise<ImagesStatus>;

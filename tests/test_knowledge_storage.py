@@ -100,7 +100,7 @@ def test_knowledge_survives_restart_list_search_and_cited_answer(
     assert hits and hits[0]["page"] == 3
     answer = again.post("/chat", {"message": QUESTION}).json()
     assert answer["citations"] and answer["citations"][0]["page"] == 3
-    assert any("seven handshakes" in c.lower() for c in again.agent.contexts[-1])
+    assert any("seven handshakes" in c.lower() for c in _docs(again.agent.contexts[-1]))
     assert (again.files / f"{after['resource_id']}.pdf").is_file()
     again.stop()
 
@@ -122,7 +122,7 @@ def test_delete_removes_copy_metadata_chunks_vectors_and_index(tmp_path: Path) -
     hits = sam.post("/knowledge/library/search", {"query": "Zorblax"}).json()["hits"]
     assert hits == []
     answer = sam.post("/chat", {"message": QUESTION}).json()
-    assert answer["citations"] == [] and sam.agent.contexts[-1] == []
+    assert answer["citations"] == [] and _docs(sam.agent.contexts[-1]) == []
     sam.stop()
     again = DurableSam(tmp_path / "data")  # and nothing comes back after restart
     assert ready(cast(Any, again)) == []
@@ -241,3 +241,10 @@ def test_legacy_single_row_chunks_still_load(tmp_path: Path) -> None:
     assert ready(cast(Any, again))[0]["resource_id"] == rid
     assert again.post("/knowledge/library/search", {"query": "Zorblax"}).json()["hits"]
     again.stop()
+
+
+def _docs(parts: list[str]) -> list[str]:
+    """Knowledge parts only: every turn also carries Sam's owner-context
+    block (response style / continuity), which is never document text."""
+
+    return [p for p in parts if not p.startswith("RESPONSE STYLE")]

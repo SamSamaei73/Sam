@@ -1156,3 +1156,16 @@
 .memory-summary-section ul { margin: 0; padding-inline-start: 18px; }
 .capability-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .capability-list li { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+
+/* Access & Permissions: control level presets, "Sam can" lines, tests. */
+.apps-presets { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px; }
+.apps-preset-card { display: flex; flex-direction: column; gap: 4px; text-align: start; padding: 10px 12px; border-radius: 12px;
+  background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.08); color: inherit; cursor: pointer; font: inherit; }
+.apps-preset-card:hover:not(:disabled) { border-color: rgba(127, 233, 255, 0.35); }
+.apps-preset-current { border-color: rgba(127, 233, 255, 0.75); background: rgba(127, 233, 255, 0.08); }
+.apps-toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.apps-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.apps-can { color: var(--text-muted, #8a94a6); }
+.apps-test { color: #7fe9ff; }
+.memory-style { display: grid; gap: 6px; margin: 12px 0 4px; }
+.memory-style-option { display: flex; gap: 8px; align-items: baseline; cursor: pointer; flex-wrap: wrap; }

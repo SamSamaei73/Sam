@@ -34,6 +34,8 @@ import type {
   ResourceInfo,
   LibraryItem,
   ReasoningMode,
+  ConversationTurn,
+  ResponseStyle,
 } from "./types";
 
 const empty = {
@@ -114,6 +116,8 @@ const demoVoiceLab: VoiceLabResponse = {
 };
 
 export function demoBridge(): SamBridge {
+  const demoThreads = new Map<string, ConversationTurn[]>();
+  let demoStyle: ResponseStyle = "concise";
   const fixture = fixtureFromUrl();
   // Hands-free demo: the demo has no recognizer, so ANY speech segment counts
   // as the wake word (visual QA only; the real backend checks for "Sam").
@@ -367,6 +371,9 @@ export function demoBridge(): SamBridge {
     async setPlace() {
       return { available: false, apps: [], places: {}, os_permissions: {} };
     },
+    async testAccess() {
+      return { status: "working", message: "Working." };
+    },
     async openOsSettings() {
       return { available: false, apps: [], places: {}, os_permissions: {} };
     },
@@ -398,6 +405,29 @@ export function demoBridge(): SamBridge {
     },
     async improvement() {
       return { status: "ok", capabilities: [], proposals: [], lessons: [] };
+    },
+    async conversations(action, threadId, value) {
+      // Demo: a session-only stand-in for Sam's local History threads.
+      if (action === "style" && value) demoStyle = value;
+      if (action === "new") {
+        const id = Array.from({ length: 32 }, () => "0123456789abcdef"[Math.floor(Math.random() * 16)]).join("");
+        return { status: "ok", threads: [], turns: [], thread_id: id, response_style: demoStyle };
+      }
+      if (action === "delete" && threadId) demoThreads.delete(threadId);
+      if (action === "clear" && threadId) demoThreads.set(threadId, []);
+      const threads = [...demoThreads.entries()].map(([id, turns]) => ({
+        thread_id: id,
+        title: turns.find((t) => t.role === "owner")?.content.slice(0, 60) ?? "New conversation",
+        updated_at: turns.at(-1)?.created_at ?? new Date().toISOString(),
+        turn_count: turns.length,
+      }));
+      return {
+        status: "ok",
+        threads,
+        thread_id: threadId ?? null,
+        turns: action === "get" && threadId ? [...(demoThreads.get(threadId) ?? [])] : [],
+        response_style: demoStyle,
+      };
     },
     async localAI() {
       return { ...demoLocal };
@@ -459,11 +489,18 @@ export function demoBridge(): SamBridge {
         principal_label: "local-user",
       };
     },
-    async chat(message, language = "auto") {
+    async chat(message, language = "auto", _privacy, threadId) {
       await wait(500);
       log("chat", "Sam request", "completed");
       const detected = detectLanguage(message);
       const lang = language === "auto" ? (detected ?? "en") : language;
+      if (threadId) {
+        const turns = demoThreads.get(threadId) ?? [];
+        const at = new Date().toISOString();
+        turns.push({ role: "owner", channel: "text", content: message, language: lang, created_at: at });
+        turns.push({ role: "sam", channel: "text", content: "(demo reply)", language: lang, created_at: at });
+        demoThreads.set(threadId, turns);
+      }
       return {
         ...empty,
         status: "ok",

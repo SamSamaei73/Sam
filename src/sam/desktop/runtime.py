@@ -520,6 +520,18 @@ class DesktopRuntime:
         )
         _import_legacy_memories(self.life_memory, legacy)
         self.life_memory.consolidate()
+        # Conversation continuity: persistent threads + checkpoints, so a New
+        # Chat, a sleep or a restart never gives the owner an empty Sam.
+        from sam.continuity.context import ContinuityContextBuilder
+        from sam.continuity.store import ConversationStore
+
+        self.conversations = ConversationStore(db, clock=clock)
+        self.continuity = ContinuityContextBuilder(
+            self.conversations,
+            setting=choice,
+            personalizer=self.personalizer,
+            clock=clock,
+        )
 
     def _compose_app_control(self) -> None:
         """Owner-approved app control: APPLICATION grants come only from the
@@ -575,6 +587,13 @@ class DesktopRuntime:
             ),
             settings=self.owner_settings.choice,
             images=self.images,
+            # Recurring control failures -> self-improvement signals (the
+            # engine only records proposals; it never changes policy).
+            signal=lambda kind, area, key, title: (
+                self.improvement.record_signal(kind, area, key, title)
+                if getattr(self, "improvement", None) is not None
+                else None
+            ),
         )
         cdi.sync_grants()
         self.app_control.listeners.append(cdi.sync_grants)

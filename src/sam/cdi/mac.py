@@ -26,6 +26,7 @@ import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 LSAPPINFO = "/usr/bin/lsappinfo"
 SCREENCAPTURE = "/usr/sbin/screencapture"
@@ -486,6 +487,82 @@ class MacInput:
     @staticmethod
     def target_app(exclude: frozenset[str]) -> FrontApp | None:
         return target_app(exclude)
+
+    @staticmethod
+    def running(bundle_id: str) -> FrontApp | None:
+        return running_app(bundle_id)
+
+    # ---- structured UI (Accessibility) of ONE allowed app's own window ----
+
+    @staticmethod
+    def ui_snapshot(pid: int) -> list[Any]:
+        from sam.cdi import ax
+
+        with ax.session(pid) as s:
+            return list(s.snapshot())
+
+    @staticmethod
+    def ui_signature(pid: int) -> str:
+        from sam.cdi import ax
+
+        with ax.session(pid) as s:
+            elements = s.snapshot()
+            focused = s.focused_text() or ""
+            return ax.signature(elements) + ":" + str(len(focused))
+
+    @staticmethod
+    def ui_press(pid: int, query: str, *, play: bool = False) -> str | None:
+        """Press the element ``query`` names (or a result's Play button);
+        returns its label, or None when nothing matched or it refused."""
+
+        from sam.cdi import ax
+
+        with ax.session(pid) as s:
+            elements = s.snapshot()
+            target = (
+                ax.play_button(elements, query) if play else ax.best_match(elements, query)
+            )
+            if target is None:
+                field = None if play else ax.best_match(elements, query, ax.FIELDS)
+                if field is not None and s.focus(field):
+                    return field.label or field.role
+                return None
+            return (target.label or target.role) if s.press(target) else None
+
+    @staticmethod
+    def ui_has(pid: int, query: str, *, play: bool = False) -> bool:
+        from sam.cdi import ax
+
+        with ax.session(pid) as s:
+            elements = s.snapshot()
+            if play:
+                return ax.play_button(elements, query) is not None
+            return (
+                ax.best_match(elements, query) is not None
+                or ax.best_match(elements, query, ax.FIELDS) is not None
+            )
+
+    @staticmethod
+    def focused_text(pid: int) -> str | None:
+        from sam.cdi import ax
+
+        with ax.session(pid) as s:
+            return s.focused_text()
+
+    @staticmethod
+    def focused_secure(pid: int) -> bool:
+        from sam.cdi import ax
+
+        with ax.session(pid) as s:
+            return s.focused_secure()
+
+    @staticmethod
+    def window_title(pid: int) -> str:
+        from sam.cdi import ax
+
+        with ax.session(pid) as s:
+            window = s.window()
+            return s._text(window, "AXTitle") if window else ""
 
     @staticmethod
     def activate(bundle_id: str) -> None:

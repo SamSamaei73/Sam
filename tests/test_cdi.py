@@ -271,20 +271,21 @@ def test_spotify_not_allowed_is_a_precise_reason_not_a_generic_refusal(
     cdi["control"].set_access("com.spotify.client", None)
     outcome = cdi["router"].handle("Pause the music")
     assert outcome is not None and outcome.result.status == "denied"
-    assert "permission to control Spotify" in outcome.message
+    assert outcome.message == "Spotify isn't allowed. Enable it in Permissions."
     assert cdi["spotify"].scripts == []
     opened = cdi["router"].handle("Open Spotify")
     assert opened is not None and "can't" not in opened.message.lower()
-    assert "allow it in Settings" in opened.message
+    assert "Enable it in Permissions" in opened.message
 
 
-def test_specific_song_is_honest_about_the_missing_connection(
+def test_specific_song_needs_accessibility_and_says_so(
     cdi: dict[str, Any],
 ) -> None:
+    cdi["input"].accessibility = False
     outcome = cdi["router"].handle("Play Kind of Blue on Spotify")
     assert outcome is not None and outcome.result.status == "not_found"
-    assert "Spotify connection" in outcome.message
-    assert cdi["spotify"].scripts == []
+    assert "Accessibility" in outcome.message
+    assert cdi["spotify"].commands() == []
 
 
 def test_spotify_automation_permission_gives_guidance(cdi: dict[str, Any]) -> None:
@@ -462,13 +463,14 @@ def test_manifest_lists_only_real_capabilities_and_no_secrets(
     text = cdi["router"].manifest()
     assert "Spotify (allowed)" in text
     assert "spotify.playback" in text.split("Available now:")[1].split("\n")[0]
-    assert "spotify.play_specific (not_configured)" in text
+    assert "spotify.play_specific" in text.split("Available now:")[1].split("\n")[0]
     assert "window.move" in text.split("Available now:")[1].split("\n")[0]
     assert "local_image.generate (not_supported)" in text
     assert "Never claim Sam cannot use the computer" in text
     assert "/" not in text.split("Approved places:")[1].split("\n")[0]
     cdi["input"].accessibility = False
-    assert "keyboard.type (os_permission)" in cdi["router"].manifest()
+    assert "keyboard.type (os_permission: needs macOS Accessibility for Sam)" in cdi["router"].manifest()
+    assert "spotify.play_specific (os_permission: needs macOS Accessibility for Sam)" in cdi["router"].manifest()
 
 
 def test_agent_injects_the_live_manifest(cdi: dict[str, Any]) -> None:

@@ -66,7 +66,7 @@ def test_window_plans_are_always_clamped_on_screen() -> None:
 def test_power_user_centers_the_allowed_window_and_verifies_it(cdi: dict[str, Any]) -> None:  # noqa: F811
     outcome = cdi["router"].handle("Center this window")
     assert outcome is not None and outcome.result.status == "ok", outcome.message
-    assert outcome.message == "Done. The window is in place."
+    assert outcome.message == "Done."
     moved = [c for c in cdi["input"].calls if c[0] == "window"]
     assert moved and close_enough(moved[-1][1], Frame(356, 206, 800, 600))
     assert outcome.result.action == "Arranged the window"
@@ -144,7 +144,7 @@ def test_exit_code_zero_without_a_state_change_is_not_success(cdi: dict[str, Any
     )
     outcome = cdi["router"].handle("Pause")
     assert outcome is not None and outcome.result.status == "failed"
-    assert "playback state didn't change" in outcome.message
+    assert "didn't start playing" in outcome.message
 
 
 def test_previous_early_in_a_track_restarts_it() -> None:
@@ -242,7 +242,7 @@ def test_ambiguous_speech_never_launches_an_unrelated_app(cdi: dict[str, Any]) -
 def test_denied_app_gives_the_precise_reason(cdi: dict[str, Any]) -> None:  # noqa: F811
     cdi["control"].set_access("com.spotify.client", None)
     outcome = cdi["router"].handle("Open Spotify")
-    assert outcome is not None and "allow it in Settings" in outcome.message
+    assert outcome is not None and "Enable it in Permissions" in outcome.message
     assert "computer access" not in outcome.message.lower()
 
 

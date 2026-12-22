@@ -126,11 +126,13 @@ pub enum Route {
     MemoryPersonal,
     MemoryPersonalAction,
     Improvement,
+    Conversations,
+    AppsTest,
 }
 
 impl Route {
     #[cfg(test)]
-    pub const ALL: [Route; 91] = [
+    pub const ALL: [Route; 93] = [
         Route::LibraryList,
         Route::LibraryImport,
         Route::LibraryCancel,
@@ -167,6 +169,8 @@ impl Route {
         Route::MemoryPersonal,
         Route::MemoryPersonalAction,
         Route::Improvement,
+        Route::Conversations,
+        Route::AppsTest,
         Route::SpeechStatus,
         Route::SpeechSettings,
         Route::SpeechPreview,
@@ -316,6 +320,8 @@ impl Route {
             Route::MemoryPersonal => "/desktop/v1/memory/personal",
             Route::MemoryPersonalAction => "/desktop/v1/memory/personal/action",
             Route::Improvement => "/desktop/v1/improvement",
+            Route::Conversations => "/desktop/v1/conversations",
+            Route::AppsTest => "/desktop/v1/apps/test",
             Route::VoiceStream => "/desktop/v1/voice/stream",
         }
     }

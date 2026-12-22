@@ -459,6 +459,22 @@ SEED_LESSONS: tuple[dict[str, str], ...] = (
         "fix": "Patterns accept whitespace or ZWNJ between Persian word parts.",
         "regression_tests": "tests/test_lifememory.py Persian extraction tests",
     },
+    {
+        "lesson_id": "les-open-is-not-control",
+        "area": "cdi",
+        "issue": "Sam opened Spotify for 'play music' but could not operate it, and said 'Opened' as if the task were done.",
+        "root_cause": "Opening an app was treated as completing the task; success came from exit codes, not from the app's state.",
+        "fix": "Multi-step tasks run to the end (search, press Play) and success is verified: player state for playback, window change for clicks, field text for typing, a running app for opens.",
+        "regression_tests": "tests/test_device_agent.py",
+    },
+    {
+        "lesson_id": "les-new-chat-is-not-new-sam",
+        "area": "continuity",
+        "issue": "After sleep, restart or New Chat, Sam acted as if nothing had been discussed.",
+        "root_cause": "Text chat sent only the current message; the transcript lived only in the window and voice context was erased on sleep.",
+        "fix": "Threads persist locally; each turn gets its thread's recent turns plus checkpoints of recent conversations and owner Memory in one bounded block.",
+        "regression_tests": "tests/test_continuity.py",
+    },
 )
 
 

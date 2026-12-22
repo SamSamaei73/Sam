@@ -6,7 +6,7 @@ import { useSession } from "../session";
 import { useSam } from "../state";
 
 /**
- * The full conversation for this session (memory only, never saved). This is
+ * Conversation threads, stored by Sam on this Mac (continuity). This is
  * where the transcript lives, so Home can stay a clean presence.
  */
 export function HistoryView() {

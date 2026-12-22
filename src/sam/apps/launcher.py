@@ -8,6 +8,7 @@ URLs must be http(s).
 
 from __future__ import annotations
 
+import re
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
@@ -17,6 +18,12 @@ from urllib.parse import urlsplit
 from sam.apps.catalog import BUNDLE_ID
 
 OPEN = "/usr/bin/open"
+
+
+# Spotify's own documented search deep link, for the Spotify app ONLY. The
+# query is percent-encoded by trusted code (no spaces, quotes or schemes).
+SPOTIFY_BUNDLE = "com.spotify.client"
+SPOTIFY_SEARCH = re.compile(r"spotify:search:[A-Za-z0-9%._~\-]{1,600}")
 
 
 def valid_url(url: str) -> bool:
@@ -35,7 +42,9 @@ class MacLauncher:
             return False
         args = [OPEN, "-b", bundle_id]
         if target is not None:
-            if valid_url(target):
+            if bundle_id == SPOTIFY_BUNDLE and SPOTIFY_SEARCH.fullmatch(target):
+                args.append(target)
+            elif valid_url(target):
                 args.append(target)
             else:
                 path = Path(target)
@@ -49,4 +58,4 @@ class MacLauncher:
         return getattr(result, "returncode", 1) == 0
 
 
-__all__ = ["MacLauncher", "valid_url"]
+__all__ = ["SPOTIFY_SEARCH", "MacLauncher", "valid_url"]

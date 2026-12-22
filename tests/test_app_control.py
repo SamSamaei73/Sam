@@ -419,7 +419,7 @@ def test_open_verb_anywhere_with_one_named_app(
     assert router.parse(said) == ("com.spotify.client", None, None)
     outcome = router.handle(said)
     assert outcome is not None and outcome.result.status == "denied"
-    assert "allow it in Settings" in outcome.message
+    assert "isn't allowed. Enable it in Permissions" in outcome.message
     assert router.parse("Open it, the Preview app please") == (
         "com.apple.Preview",
         None,

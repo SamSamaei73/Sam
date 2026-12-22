@@ -6,10 +6,52 @@ import type {
   PersonalMemoryActionRequest,
   PersonalMemoryActionResponse,
   PersonalMemoryResponse,
+  ResponseStyle,
 } from "../bridge/types";
 import { EmptyState, NeonButton, Notice, SectionHeader, StatusPill } from "../components/primitives";
 import { Loader } from "../components/Loader";
 import { useSam } from "../state";
+
+const STYLES: { key: ResponseStyle; label: string; detail: string }[] = [
+  { key: "concise", label: "Short", detail: "1–4 sentences or a one-word confirmation. Ask “explain” for more." },
+  { key: "balanced", label: "Balanced", detail: "A short paragraph when it helps." },
+  { key: "detailed", label: "Detailed", detail: "Full explanations by default." },
+];
+
+/** The owner's default answer length (trusted setting; the model can't change it). */
+function ResponseStyleChoice() {
+  const { bridge } = useSam();
+  const [style, setStyle] = useState<ResponseStyle | null>(null);
+  useEffect(() => {
+    let live = true;
+    bridge.conversations("list").then(
+      (r) => { if (live) setStyle(r.response_style ?? "concise"); },
+      () => { if (live) setStyle(null); },
+    );
+    return () => { live = false; };
+  }, [bridge]);
+  if (style === null) return null;
+  return (
+    <div className="memory-style" role="radiogroup" aria-label="Answer length">
+      <strong>Answer length</strong>
+      {STYLES.map((s) => (
+        <label key={s.key} className="memory-style-option">
+          <input
+            type="radio"
+            name="response-style"
+            checked={style === s.key}
+            onChange={() => {
+              setStyle(s.key);
+              void bridge.conversations("style", undefined, s.key).catch(() => undefined);
+            }}
+          />
+          <span>{s.label}</span>
+          <span className="muted small"> {s.detail}</span>
+        </label>
+      ))}
+    </div>
+  );
+}
 
 /** Memory & Personalization: everything Sam has learned about the owner,
  * kept on this Mac, with full owner control. Memory content is rendered as
@@ -356,6 +398,7 @@ export function MemoryView() {
             onChange={(on) => void act({ action: "setting", key: "memory.temporary_uses_memory", value: on ? "on" : "off" })}
           />
         ) : null}
+        <ResponseStyleChoice />
         <p className="faint" style={{ marginBottom: 0 }}>
           Passwords, keys and one-time codes are never kept. Only the few memories relevant to a request are shared with the
           model you're using.

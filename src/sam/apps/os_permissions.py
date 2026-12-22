@@ -11,6 +11,7 @@ from __future__ import annotations
 import ctypes
 import ctypes.util
 import subprocess
+import threading
 from typing import Literal
 
 PermissionName = Literal[
@@ -111,6 +112,36 @@ def automation_state(bundle_id: str) -> str:
     return _AUTOMATION.get(code, "unknown")
 
 
+_automation_cache: dict[str, str] = {}
+_automation_checks: dict[str, threading.Thread] = {}
+_automation_lock = threading.Lock()
+
+
+def automation_state_bounded(bundle_id: str, timeout: float = 1.0) -> str:
+    """``automation_state`` without ever blocking a caller for long.
+
+    macOS can hold ``AEDeterminePermissionToAutomateTarget`` for minutes (seen
+    live while the target app was busy) even with the prompt disabled. The
+    check runs on one daemon thread per target; a caller waits at most
+    ``timeout`` and otherwise gets the last known answer (or
+    ``not_determined``). At most one check per target is ever in flight."""
+
+    with _automation_lock:
+        check = _automation_checks.get(bundle_id)
+        if check is None or not check.is_alive():
+
+            def work() -> None:
+                _automation_cache[bundle_id] = automation_state(bundle_id)
+
+            check = threading.Thread(
+                target=work, name=f"automation-check-{bundle_id}", daemon=True
+            )
+            _automation_checks[bundle_id] = check
+            check.start()
+    check.join(timeout)
+    return _automation_cache.get(bundle_id, "not_determined")
+
+
 def status(automation_targets: tuple[str, ...] = ()) -> dict[str, str]:
     def state(value: bool | None) -> str:
         return "unknown" if value is None else "granted" if value else "required"
@@ -120,7 +151,7 @@ def status(automation_targets: tuple[str, ...] = ()) -> dict[str, str]:
         "screen_recording": state(screen_recording_granted()),
         # macOS asks per target app on first use; read without prompting.
         "automation": "asked_on_first_use",
-        **{f"automation:{b}": automation_state(b) for b in automation_targets},
+        **{f"automation:{b}": automation_state_bounded(b) for b in automation_targets},
         "full_disk_access": "not_requested",
     }
 

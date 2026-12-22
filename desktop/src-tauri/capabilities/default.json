@@ -60,6 +60,8 @@
     "allow-sam-memory-personal",
     "allow-sam-memory-personal-action",
     "allow-sam-improvement",
+    "allow-sam-conversations",
+    "allow-sam-apps-test",
     "allow-sam-apps-os-settings",
     "allow-sam-speak",
     "allow-sam-local-speak",

@@ -29,8 +29,8 @@ fed back; no screen content or typed text.
 |---|---|
 | `app.open`, `folder.open`, `file.open`, `browser.navigate` | owner-allowed app / approved places |
 | `spotify.playback` (play, pause, next, previous, what's playing) | Spotify allowed + macOS Automation (asked once) |
-| `spotify.play_specific` | Spotify Web API (OAuth) — **not configured**; reported honestly |
-| `mouse.scroll`, `mouse.click` | in-app control ON + Accessibility; click also Screen Recording + local vision model |
+| `spotify.play_specific` ("Play Pink Floyd", "Search for Interstellar soundtrack") | Spotify allowed + Accessibility (no Web API, no OAuth) |
+| `mouse.scroll`, `mouse.click` | in-app control ON + Accessibility; click uses the app's Accessibility tree first, the local vision model (Screen Recording) only as backup |
 | `keyboard.type`, `keyboard.shortcut` | in-app control ON + Accessibility; **always confirmed** (HIGH) |
 | `window.move` (center, edges, halves, bigger/smaller, fill, size WxH) | in-app control ON + Accessibility; frame clamped to the window's display and **read back** to verify |
 | `view.zoom` (zoom in / out) | in-app control ON + Accessibility; fixed `cmd+=` / `cmd+-` |
@@ -41,9 +41,48 @@ Before each model turn the agent receives `CdiRouter.manifest()`: allowed
 apps and their state, approved place names, available and unavailable
 capabilities with reasons. No credentials, paths or secrets.
 
+## Device agent loop
+
+`OBSERVE → PLAN → PERMISSION CHECK → ACT → OBSERVE`, ending in SUCCESS,
+FAILURE, CONFIRMATION REQUIRED or BLOCKED.
+
+- **Plan** (`sam/cdi/tasks.py`): deterministic. "Open Spotify, search for Pink
+  Floyd and play something" splits at command boundaries only (", and then",
+  ", then", " and " before a verb) into at most 6 steps; every step must parse,
+  or the sentence isn't treated as a task. No model output becomes a step.
+- **Permission check**: each step goes through the PermissionEngine on its
+  own. A step that needs approval pauses the task; approving it resumes from
+  that step (the approval is bound to that one step).
+- **Observe** (`sam/cdi/ax.py`): the allowed app's Accessibility tree, read
+  for one pid, bounded (1500 nodes, depth 40), never persisted. Password
+  fields (`AXSecureTextField`) are never typed into or matched for clicks.
+- **Verify** (#37, no false success): "Opened" = the app is running within 8
+  s; "Played" = the player reports `playing` with a new track; "Clicked" = the
+  window's Accessibility signature changed; "Typed" = the text appears in the
+  focused field. Otherwise the reply says what didn't happen.
+
+### Spotify search and play
+
+API → Apple Events → bounded UI automation. Without a Web API, Sam opens
+`spotify:search:<url-encoded query>` (only that scheme, only for
+`com.spotify.client`), waits for the results, presses the first "Play …"
+button found by Accessibility, then verifies playback with the fixed
+`now_playing` script. Failures are reported plainly ("I couldn't find
+something to play for …") and recorded as a self-improvement signal.
+
 ## Owner controls (Settings → Access & Permissions → Applications)
 
-- Per app: Allowed / Confirm each time / Denied.
+- Per app: ALLOWED / ASK EVERY TIME / BLOCKED (UNAVAILABLE when uninstalled).
+  Only the choices that would change something are shown, plus **Test**:
+  a read-only check that returns "Working." or the exact missing requirement
+  (blocked, not installed, which macOS permission). Test never opens,
+  clicks or types.
+- Control level: **Private** (open allowed apps only) / **Balanced**
+  (in-app control, every step asks) / **Power User** (routine clicks and
+  scrolls don't ask). These map to the two trusted settings below.
+- Folders Sam can open: Add Folder / Remove / Revoke All. Removing a default
+  (Desktop, Documents, Downloads) is remembered.
+- Every change rebuilds the grants immediately (no restart).
 - **Let Sam control allowed apps** (`apps.control`, default off): creates
   COMPUTER grants scoped per app — `screen/<bundle>`, `mouse/<bundle>`,
   `window/<bundle>`, `keyboard/<bundle>` — only for allowed /

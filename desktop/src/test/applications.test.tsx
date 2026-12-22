@@ -19,53 +19,74 @@ describe("Access & Permissions → Applications", () => {
     expect(within(list).getByText("Visual Studio Code")).toBeInTheDocument();
     expect(within(list).getByText("com.microsoft.VSCode")).toBeInTheDocument();
     expect(within(list).getByText("ALLOWED")).toBeInTheDocument();
-    expect(within(list).getByText("NOT ALLOWED")).toBeInTheDocument();
-    expect(within(list).getByText("CONFIRM REQUIRED")).toBeInTheDocument();
+    expect(within(list).getByText("BLOCKED")).toBeInTheDocument();
+    expect(within(list).getByText("ASK EVERY TIME")).toBeInTheDocument();
+    expect(within(list).getByText(/Sam can: open it\. It asks you first each time\./)).toBeInTheDocument();
+    expect(within(list).getByText("Sam can't use this app.")).toBeInTheDocument();
   });
 
-  it("allows, requires confirmation, denies and tests through the bridge", async () => {
-    const { bridge, user, panel } = await openApps();
-    await user.click(within(panel).getByRole("button", { name: "Allow Finder" }));
+  it("allows, asks every time, blocks and tests through the bridge", async () => {
+    const bridge = mockBridge({
+      testAccess: vi.fn(async (target: string) =>
+        target === "com.apple.finder"
+          ? { status: "blocked" as const, message: "Finder is blocked. Allow it first." }
+          : { status: "working" as const, message: "Working." }),
+    });
+    const { user, panel } = await openApps(bridge);
+    await user.click(within(panel).getByRole("button", { name: "Allow: Finder" }));
     await waitFor(() => expect(bridge.setAppAccess).toHaveBeenCalledWith("com.apple.finder", "allowed"));
-    await user.click(within(panel).getByRole("button", { name: "Deny Visual Studio Code" }));
+    await user.click(within(panel).getByRole("button", { name: "Block: Visual Studio Code" }));
     await waitFor(() => expect(bridge.setAppAccess).toHaveBeenCalledWith("com.microsoft.VSCode", "not_allowed"));
-    await user.click(within(panel).getByRole("button", { name: "Test access to Visual Studio Code" }));
-    expect(await within(panel).findByText("Opened Visual Studio Code.")).toBeInTheDocument();
+    await user.click(within(panel).getByRole("button", { name: "Ask Every Time: Visual Studio Code" }));
+    await waitFor(() => expect(bridge.setAppAccess).toHaveBeenCalledWith("com.microsoft.VSCode", "confirm_required"));
+    await user.click(within(panel).getByRole("button", { name: "Test Visual Studio Code" }));
+    expect(await within(panel).findByText("Working.")).toBeInTheDocument();
+    await user.click(within(panel).getByRole("button", { name: "Test Finder" }));
+    expect(await within(panel).findByText("Finder is blocked. Allow it first.")).toBeInTheDocument();
+    expect(bridge.launchApp).not.toHaveBeenCalled(); // Test never opens or clicks anything
   });
 
   it("explains missing macOS permissions with a System Settings button", async () => {
     const { bridge, user, panel } = await openApps();
-    expect(within(panel).getByText("Permission required: Accessibility")).toBeInTheDocument();
+    const os = within(panel).getByRole("list", { name: "macOS permissions" });
+    expect(within(os).getAllByText("MACOS PERMISSION NEEDED")).toHaveLength(2);
+    expect(within(os).getByText(/Required so Sam can click, type and control apps you allow/)).toBeInTheDocument();
+    expect(within(os).getAllByRole("button", { name: "Retry" })).toHaveLength(3);
     expect(within(panel).getByText(/Full Disk Access: not requested/)).toBeInTheDocument();
     await user.click(within(panel).getAllByRole("button", { name: "Open System Settings" })[0]!);
     await waitFor(() => expect(bridge.openOsSettings).toHaveBeenCalledWith("accessibility"));
   });
 
-  it("Power User preset only sets app launch access for installed apps", async () => {
+  it("Allow everyday apps only sets app open access for installed apps", async () => {
     const { bridge, user, panel } = await openApps();
-    await user.click(within(panel).getByRole("button", { name: "Use Power User preset" }));
+    await user.click(within(panel).getByRole("button", { name: "Allow everyday apps" }));
     await waitFor(() => expect(bridge.setAppAccess).toHaveBeenCalledTimes(2));
     expect(bridge.setAppAccess).toHaveBeenCalledWith("com.apple.finder", "allowed");
     expect(bridge.setAppAccess).toHaveBeenCalledWith("com.microsoft.VSCode", "allowed");
     expect(bridge.setAppAccess).not.toHaveBeenCalledWith("com.apple.mail", expect.anything());
   });
 
-  it("marks the current choice and explains a rejected place", async () => {
+  it("hides the choice that is already current and explains a rejected folder", async () => {
     const bridge = mockBridge({ setPlace: vi.fn(async () => appsFixture) });
     const { user, panel } = await openApps(bridge);
-    expect(within(panel).getByRole("button", { name: "Allow Visual Studio Code" })).toHaveAttribute("aria-pressed", "true");
-    await user.type(within(panel).getByLabelText("Place name"), "Secrets");
+    expect(within(panel).queryByRole("button", { name: "Allow: Visual Studio Code" })).toBeNull();
+    expect(within(panel).queryByRole("button", { name: "Block: Finder" })).toBeNull();
+    await user.type(within(panel).getByLabelText("Folder name"), "Secrets");
     await user.type(within(panel).getByLabelText("Folder path"), "/etc");
-    await user.click(within(panel).getByRole("button", { name: "Add place" }));
+    await user.click(within(panel).getByRole("button", { name: "Add Folder" }));
     expect(await within(panel).findByText(/That folder can't be used/)).toBeInTheDocument();
   });
 
-  it("adds a named place", async () => {
+  it("adds a folder, removes one, and revokes all", async () => {
     const { bridge, user, panel } = await openApps();
-    await user.type(within(panel).getByLabelText("Place name"), "Notes");
+    await user.type(within(panel).getByLabelText("Folder name"), "Notes");
     await user.type(within(panel).getByLabelText("Folder path"), "/Users/owner/Notes");
-    await user.click(within(panel).getByRole("button", { name: "Add place" }));
+    await user.click(within(panel).getByRole("button", { name: "Add Folder" }));
     await waitFor(() => expect(bridge.setPlace).toHaveBeenCalledWith("Notes", "/Users/owner/Notes"));
+    await user.click(within(panel).getByRole("button", { name: "Remove folder Downloads" }));
+    await waitFor(() => expect(bridge.setPlace).toHaveBeenCalledWith("Downloads", null));
+    await user.click(within(panel).getByRole("button", { name: "Revoke All" }));
+    await waitFor(() => expect(bridge.setPlace).toHaveBeenCalledWith("Sam project", null));
   });
 });
 
@@ -129,7 +150,7 @@ describe("Activity shows what Sam did; details stay one click away", () => {
 });
 
 describe("In-app control (CDI)", () => {
-  it("turns control on through the trusted bridge and shows live capabilities", async () => {
+  it("presets switch control level through the trusted bridge and show live capabilities", async () => {
     const status = {
       ...appsFixture,
       control: false,
@@ -146,13 +167,15 @@ describe("In-app control (CDI)", () => {
     renderApp(bridge);
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: "Permissions" }));
-    const toggle = await screen.findByRole("checkbox", { name: /Let Sam control allowed apps/ });
-    expect(screen.getByRole("checkbox", { name: /Power User mode/ })).toBeDisabled();
+    const levels = await screen.findByRole("radiogroup", { name: "Control level" });
+    expect(within(levels).getByRole("radio", { name: /Private/ })).toHaveAttribute("aria-checked", "true");
+    expect(within(levels).getByRole("radio", { name: /Power User/ })).toHaveTextContent(/passwords still need you/);
     expect(screen.getByText("Spotify play / pause / skip")).toBeInTheDocument();
-    expect(screen.getByText("needs macOS permission")).toBeInTheDocument();
-    await user.click(toggle);
-    expect(bridge.setAppControl).toHaveBeenCalledWith({ control: true });
-    expect(await screen.findByRole("checkbox", { name: /Power User mode/ })).toBeEnabled();
+    expect(screen.getByText("macOS permission needed")).toBeInTheDocument();
+    await user.click(within(levels).getByRole("radio", { name: /Balanced/ }));
+    expect(bridge.setAppControl).toHaveBeenCalledWith({ control: true, powerUser: false });
+    await user.click(within(levels).getByRole("radio", { name: /Power User/ }));
+    expect(bridge.setAppControl).toHaveBeenLastCalledWith({ control: true, powerUser: true });
   });
 
   it("macOS permissions show ALLOWED once granted, with why each is needed", async () => {
@@ -174,17 +197,34 @@ describe("In-app control (CDI)", () => {
     expect(within(list).getByText("Accessibility")).toBeInTheDocument();
     expect(within(list).getByText("Screen Recording")).toBeInTheDocument();
     expect(within(list).getByText("Automation (Spotify)")).toBeInTheDocument();
-    expect(within(list).getByText(/arrange windows/)).toBeInTheDocument();
+    expect(within(list).getByText(/click, type and control apps you allow/)).toBeInTheDocument();
     expect(within(list).queryByRole("button", { name: "Open System Settings" })).toBeNull();
+    expect(within(list).getByRole("button", { name: "Test Accessibility" })).toBeInTheDocument();
   });
 
-  it("each app card offers Allow, Confirm each time, Deny and Test", async () => {
+  it("each app card offers only the possible choices plus Test", async () => {
     const { panel } = await openApps();
     const list = within(panel).getByRole("list", { name: "Discovered applications" });
     const finder = within(list).getByText("Finder").closest("li") as HTMLElement;
-    for (const label of ["Allow", "Confirm each time", "Deny", "Test"]) {
+    for (const label of ["Allow", "Ask Every Time", "Test"]) {
       expect(within(finder).getByText(label)).toBeInTheDocument();
     }
+    expect(within(finder).queryByText("Block")).toBeNull(); // already BLOCKED
+  });
+
+  it("Spotify's card says what Sam can do there", async () => {
+    const bridge = mockBridge({
+      apps: vi.fn(async () => ({
+        ...appsFixture,
+        control: true,
+        preset: "balanced" as const,
+        apps: [{ bundle_id: "com.spotify.client", name: "Spotify", state: "allowed" as const }],
+      })),
+    });
+    const { panel } = await openApps(bridge);
+    expect(
+      within(panel).getByText("Sam can: open it · control playback · search and play music · interact with its window."),
+    ).toBeInTheDocument();
   });
 });
 

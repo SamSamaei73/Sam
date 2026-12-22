@@ -69,6 +69,8 @@ const METHODS = [
   "personalMemory",
   "personalMemoryAction",
   "improvement",
+  "conversations",
+  "testAccess",
   "playSamSpeech",
   "stopSamSpeech",
   "identityStatus",
@@ -138,11 +140,15 @@ describe("tauri bridge", () => {
     await tauriBridge.voiceUtterance("AAAA", undefined, "en", true, conversationId);
     expect(invoke).toHaveBeenLastCalledWith("sam_voice_utterance", {
       audioBase64: "AAAA", confirmationId: null, language: "en", handsFree: true, conversationId, streamId: null,
+      threadId: null,
     });
     await tauriBridge.endVoiceConversation(conversationId);
-    expect(invoke).toHaveBeenLastCalledWith("sam_voice_conversation_end", { conversationId });
+    expect(invoke).toHaveBeenLastCalledWith("sam_voice_conversation_end", { conversationId, threadId: null });
     await tauriBridge.endVoiceConversation();
-    expect(invoke).toHaveBeenLastCalledWith("sam_voice_conversation_end", { conversationId: null });
+    expect(invoke).toHaveBeenLastCalledWith("sam_voice_conversation_end", { conversationId: null, threadId: null });
+    // History threads: closed actions, an opaque 32-hex handle, nothing else.
+    await tauriBridge.conversations("new", "b".repeat(32));
+    expect(invoke).toHaveBeenLastCalledWith("sam_conversations", { action: "new", threadId: "b".repeat(32), value: null });
   });
 
   it("never sends principal, scope, risk, permission, endpoint or credentials", async () => {
@@ -200,7 +206,7 @@ describe("tauri bridge", () => {
       "topicBlocklist",
     ]);
     for (const key of keys) expect(key).not.toMatch(/endpoint|url|token|api_?key|model|cost|billing|paid|principal|scope|risk/i);
-    expect(invoke.mock.calls.at(-1)).toEqual(["sam_chat", { message: "hi", language: "auto", privacy: "private" }]);
+    expect(invoke.mock.calls.at(-1)).toEqual(["sam_chat", { message: "hi", language: "auto", privacy: "private", threadId: null }]);
   });
 
   it("career commands carry only the owner's data: never a path, principal, permission, state or command", async () => {

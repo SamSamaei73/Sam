@@ -94,6 +94,8 @@ const COMMANDS: &[&str] = &[
     "sam_memory_personal",
     "sam_memory_personal_action",
     "sam_improvement",
+    "sam_conversations",
+    "sam_apps_test",
     "sam_apps_os_settings",
 ];
 

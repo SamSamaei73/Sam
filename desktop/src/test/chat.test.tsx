@@ -142,7 +142,7 @@ describe("chat", () => {
     const latest = screen.getByRole("region", { name: "Latest exchange" });
     expect(await within(latest).findByText("Hello from Sam")).toBeInTheDocument();
     expect(within(latest).getByText("hello sam")).toBeInTheDocument();
-    expect(bridge.chat).toHaveBeenCalledWith("hello sam", "auto", "normal");
+    expect(bridge.chat).toHaveBeenCalledWith("hello sam", "auto", "normal", expect.stringMatching(/^[0-9a-f]{32}$/));
     await userEvent.setup().click(within(latest).getByRole("button", { name: "Open in History" }));
     expect(within(screen.getByRole("log")).getByText("Hello from Sam")).toBeInTheDocument();
   });
@@ -260,5 +260,21 @@ describe("chat", () => {
     await waitFor(() => expect(bridge.chat).toHaveBeenCalled());
     expect(bridge.knowledgeIngest).not.toHaveBeenCalled();
     expect(bridge.memorySearch).not.toHaveBeenCalled();
+  });
+});
+
+describe("Answer length (response style)", () => {
+  it("shows the owner's style and changes it through the trusted bridge", async () => {
+    const { mockBridge, renderApp } = await import("./helpers");
+    const { screen, within } = await import("@testing-library/react");
+    const userEvent = (await import("@testing-library/user-event")).default;
+    const bridge = mockBridge();
+    renderApp(bridge);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: /Memory/ }));
+    const group = await screen.findByRole("radiogroup", { name: "Answer length" });
+    expect(within(group).getByRole("radio", { name: /Short/ })).toBeChecked();
+    await user.click(within(group).getByRole("radio", { name: /Detailed/ }));
+    expect(bridge.conversations).toHaveBeenCalledWith("style", undefined, "detailed");
   });
 });

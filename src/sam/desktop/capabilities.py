@@ -41,7 +41,25 @@ def capability_catalog(runtime: Any) -> CapabilityCatalog:
             return U, "App control isn't part of this build."
         if choice("apps.control") == "on":
             return A, "Only inside apps you allowed; typing asks first."
-        return N, "Turn on “Let Sam control allowed apps” in Access & Permissions."
+        return N, "Choose Balanced or Power User in Access & Permissions → Applications."
+
+    def spotify() -> tuple[CapState, str]:
+        router = getattr(runtime, "app_commands", None)
+        registry = getattr(router, "registry", None)
+        if registry is None:
+            return U, "Spotify control isn't part of this build."
+        playback = registry.status("spotify.playback")
+        specific = registry.status("spotify.play_specific")
+        if specific.available:
+            return A, "Play, pause, skip, search and play a song, verified."
+        if playback.available:
+            return (
+                P,
+                "Play, pause and skip work; searching needs Accessibility permission.",
+            )
+        if playback.reason == "not_installed":
+            return U, "Spotify isn't installed."
+        return N, "Allow Spotify in Access & Permissions."
 
     def images() -> tuple[CapState, str]:
         service = getattr(runtime, "images", None)
@@ -106,6 +124,13 @@ def capability_catalog(runtime: Any) -> CapabilityCatalog:
                 "spotify",
                 "music",
             ),
+        ),
+        CapabilitySpec(
+            "spotify_control",
+            "Spotify: search and play",
+            "cdi",
+            spotify,
+            ("spotify", "playback", "song", "playlist", "album", "soundtrack"),
         ),
         CapabilitySpec(
             "image_generation",

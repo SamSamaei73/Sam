@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-sam-apps-test"
+description = "Enables the sam_apps_test command without any pre-configured scope."
+commands.allow = ["sam_apps_test"]
+
+[[permission]]
+identifier = "deny-sam-apps-test"
+description = "Denies the sam_apps_test command without any pre-configured scope."
+commands.deny = ["sam_apps_test"]

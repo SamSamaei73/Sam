@@ -102,7 +102,7 @@ const en = {
   "home.identity.none": "Voice identity not set up",
   "home.identity.unknown": "Owner Voice: Enrolled · checked on each recording",
   "home.nextUp": "Next automation",
-  "history.description": "This session's conversation with Sam. It lives only in this window and is never saved.",
+  "history.description": "Your conversations with Sam, kept on this Mac so Sam can pick up where you left off. A New Chat starts a new thread, not a new Sam. Temporary conversations aren't saved.",
   "history.empty": "Nothing yet. Talk to Sam from Home.",
   // chat
   "chat.placeholder": "Ask Sam anything…",
@@ -394,7 +394,7 @@ const fa: Record<StringKey, string> = {
   "home.identity.none": "هویت صوتی تنظیم نشده است",
   "home.identity.unknown": "صدای مالک ثبت شده · هر ضبط جداگانه بررسی می‌شود",
   "home.nextUp": "اتوماسیون بعدی",
-  "history.description": "گفتگوی این جلسه با سام. فقط در همین پنجره است و هرگز ذخیره نمی‌شود.",
+  "history.description": "گفتگوهای شما با سام، روی همین مک نگه داشته می‌شوند تا سام بتواند از همان‌جا ادامه دهد. گفتگوی جدید یعنی رشته‌ای تازه، نه سامی تازه. گفتگوهای موقت ذخیره نمی‌شوند.",
   "history.empty": "هنوز چیزی نیست. از خانه با سام صحبت کنید.",
   "chat.placeholder": "هر چیزی از سام بپرسید…",
   "chat.send": "ارسال پیام",

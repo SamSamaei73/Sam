@@ -911,6 +911,20 @@ pub fn optional_hex32(value: Option<&str>) -> Result<(), BridgeError> {
     value.map_or(Ok(()), hex32)
 }
 
+/// History threads: a closed action set; "style" takes a closed value.
+pub fn conversations(action: &str, value: Option<&str>) -> Result<(), BridgeError> {
+    let ok = match action {
+        "list" | "get" | "new" | "clear" | "delete" => value.is_none(),
+        "style" => matches!(value, Some("concise" | "balanced" | "detailed")),
+        _ => false,
+    };
+    if ok {
+        Ok(())
+    } else {
+        Err(BridgeError::Invalid)
+    }
+}
+
 /// A document scope: at most 200 resource ids.
 pub fn resource_ids(values: Option<&[String]>) -> Result<(), BridgeError> {
     match values {

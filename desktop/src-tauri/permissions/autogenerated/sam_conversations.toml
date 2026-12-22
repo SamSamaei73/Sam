@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-sam-conversations"
+description = "Enables the sam_conversations command without any pre-configured scope."
+commands.allow = ["sam_conversations"]
+
+[[permission]]
+identifier = "deny-sam-conversations"
+description = "Denies the sam_conversations command without any pre-configured scope."
+commands.deny = ["sam_conversations"]

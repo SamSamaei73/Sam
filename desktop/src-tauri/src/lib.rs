@@ -177,16 +177,23 @@ async fn sam_chat(
     message: String,
     language: Option<String>,
     privacy: Option<String>,
+    thread_id: Option<String>,
 ) -> CommandResult {
     invalid(validate::text(&message, validate::MAX_MESSAGE_CHARS))?;
     let language = language.unwrap_or_else(|| "auto".to_string());
     invalid(validate::language(&language))?;
     let privacy = privacy.unwrap_or_else(|| "normal".to_string());
     invalid(validate::privacy_label(&privacy))?;
+    invalid(validate::optional_hex32(thread_id.as_deref()))?;
     run_async(
         &state,
         Route::Chat,
-        Some(json!({ "message": message, "language": language, "privacy": privacy })),
+        Some(json!({
+            "message": message,
+            "language": language,
+            "privacy": privacy,
+            "thread_id": thread_id,
+        })),
     )
     .await
 }
@@ -655,6 +662,15 @@ async fn sam_apps_place(
     run_async(&state, Route::AppsPlace, Some(json!({ "name": name, "path": path }))).await
 }
 
+/// "Test" for an app (bundle id) or a macOS permission: read-only checks.
+#[tauri::command]
+async fn sam_apps_test(state: State<'_, AppState>, target: String) -> CommandResult {
+    if !matches!(target.as_str(), "accessibility" | "screen_recording" | "automation") {
+        invalid(validate::bundle_id(&target))?;
+    }
+    run_async(&state, Route::AppsTest, Some(json!({ "target": target }))).await
+}
+
 /// Open the matching System Settings privacy pane (Sam never changes it).
 #[tauri::command]
 async fn sam_apps_os_settings(state: State<'_, AppState>, permission: String) -> CommandResult {
@@ -759,7 +775,9 @@ async fn sam_voice_utterance(
     hands_free: Option<bool>,
     conversation_id: Option<String>,
     stream_id: Option<String>,
+    thread_id: Option<String>,
 ) -> CommandResult {
+    invalid(validate::optional_hex32(thread_id.as_deref()))?;
     invalid(validate::base64_payload(
         &audio_base64,
         validate::MAX_AUDIO_BASE64,
@@ -779,6 +797,7 @@ async fn sam_voice_utterance(
             "hands_free": hands_free.unwrap_or(false),
             "conversation_id": conversation_id,
             "stream_id": stream_id,
+            "thread_id": thread_id,
         })),
     )
     .await
@@ -789,12 +808,33 @@ async fn sam_voice_utterance(
 async fn sam_voice_conversation_end(
     state: State<'_, AppState>,
     conversation_id: Option<String>,
+    thread_id: Option<String>,
 ) -> CommandResult {
     invalid(validate::optional_id(conversation_id.as_deref()))?;
+    invalid(validate::optional_hex32(thread_id.as_deref()))?;
     run_async(
         &state,
         Route::VoiceConversationEnd,
-        Some(json!({ "conversation_id": conversation_id })),
+        Some(json!({ "conversation_id": conversation_id, "thread_id": thread_id })),
+    )
+    .await
+}
+
+/// Readable History threads (list/open/new/clear/delete) and the owner's
+/// response style. Closed actions; a thread id is a 32-hex lookup handle.
+#[tauri::command]
+async fn sam_conversations(
+    state: State<'_, AppState>,
+    action: String,
+    thread_id: Option<String>,
+    value: Option<String>,
+) -> CommandResult {
+    invalid(validate::conversations(&action, value.as_deref()))?;
+    invalid(validate::optional_hex32(thread_id.as_deref()))?;
+    run_async(
+        &state,
+        Route::Conversations,
+        Some(json!({ "action": action, "thread_id": thread_id, "value": value })),
     )
     .await
 }
@@ -1853,6 +1893,8 @@ pub fn run_app() {
             sam_memory_personal,
             sam_memory_personal_action,
             sam_improvement,
+            sam_conversations,
+            sam_apps_test,
             sam_apps_os_settings,
         ])
         .build(tauri::generate_context!())

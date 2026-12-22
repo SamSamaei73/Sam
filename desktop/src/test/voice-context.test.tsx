@@ -138,7 +138,7 @@ describe("temporary voice conversation context", () => {
         name: { sleep: "Sleep", navigation: "Leave Home", clear: "Clear" }[action],
       }));
     }
-    await waitFor(() => expect(bridge.endVoiceConversation).toHaveBeenCalledWith(CONTEXT_ID));
+    await waitFor(() => expect(bridge.endVoiceConversation).toHaveBeenCalledWith(CONTEXT_ID, expect.stringMatching(/^[0-9a-f]{32}$/)));
   });
 
   it("a rejected follow-up clears context and the next wake starts without it", async () => {
@@ -178,7 +178,7 @@ describe("temporary voice conversation context", () => {
     act(() => document.dispatchEvent(new Event("visibilitychange")));
     // With no ID yet, cancel all pending context for this principal. The
     // backend generation check prevents the in-flight turn committing later.
-    await waitFor(() => expect(bridge.endVoiceConversation).toHaveBeenCalledWith(undefined));
+    await waitFor(() => expect(bridge.endVoiceConversation).toHaveBeenCalledWith(undefined, expect.stringMatching(/^[0-9a-f]{32}$/)));
     await act(async () => release?.(response));
     expect(spoken).not.toHaveBeenCalled();
     expect(screen.getByTestId("reply")).toBeEmptyDOMElement();

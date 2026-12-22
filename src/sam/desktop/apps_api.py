@@ -55,6 +55,22 @@ class OSSettingsRequest(_Request):
     permission: Literal["accessibility", "screen_recording", "automation", "microphone"]
 
 
+class AppTestRequest(_Request):
+    """Owner's "Test" button: an app (by bundle id) or a macOS permission.
+    Read-only checks; nothing is clicked, typed or sent."""
+
+    target: str = Field(
+        pattern=r"^(?:accessibility|screen_recording|automation|"
+        + BUNDLE_ID.pattern.strip("^$")
+        + r")$"
+    )
+
+
+class AppTestResponse(BaseModel):
+    status: Literal["working", "needs", "blocked", "not_installed"]
+    message: str
+
+
 class ControlRequest(_Request):
     """Owner-only: in-app control (mouse, keyboard, playback) and Power User
     mode. Trusted configuration; no model or tool can reach this route."""
@@ -77,6 +93,9 @@ class AppEntry(BaseModel):
 
 class AppsStatus(BaseModel):
     available: bool
+    # PRIVATE (open allowed apps only), BALANCED (in-app control, each click
+    # asks), POWER USER (routine clicks/scrolls in allowed apps don't ask).
+    preset: Literal["private", "balanced", "power_user"] = "private"
     apps: list[AppEntry] = []
     places: dict[str, str] = {}
     os_permissions: dict[str, str] = {}
@@ -135,6 +154,13 @@ def _status(runtime: DesktopRuntime, *, refresh: bool = False) -> AppsStatus:
         ),
         control=runtime.owner_settings.choice("apps.control") == "on",
         power_user=runtime.owner_settings.choice("apps.power_user") == "on",
+        preset=(
+            "private"
+            if runtime.owner_settings.choice("apps.control") != "on"
+            else "power_user"
+            if runtime.owner_settings.choice("apps.power_user") == "on"
+            else "balanced"
+        ),
         capabilities=[
             CapabilityEntry(name=c.name, available=c.available, reason=c.reason)
             for c in (registry.all() if registry is not None else [])
@@ -255,6 +281,83 @@ def apps_place(
             if resolved is not None:
                 control.store.set_place(payload.name, str(resolved))
     return _status(runtime)
+
+
+@router.post("/apps/test", response_model=AppTestResponse)
+def apps_test(
+    payload: AppTestRequest, runtime: DesktopRuntime = _owner_runtime
+) -> AppTestResponse:
+    """A simple "Working" or the exact missing requirement. Read-only:
+    permission checks, a PermissionEngine decision, and for Spotify one
+    fixed read of what's playing. Nothing is opened, clicked or typed."""
+
+    control = runtime.app_control
+    target = payload.target
+    if target in ("accessibility", "screen_recording"):
+        granted = (
+            os_permissions.accessibility_granted()
+            if target == "accessibility"
+            else os_permissions.screen_recording_granted()
+        )
+        name = "Accessibility" if target == "accessibility" else "Screen Recording"
+        result = (
+            AppTestResponse(status="working", message="Working.")
+            if granted
+            else AppTestResponse(
+                status="needs",
+                message=f"macOS permission needed: turn on Sam in {name}.",
+            )
+        )
+    elif target == "automation":
+        result = _spotify_test(runtime)
+    elif control is None or control.catalog.get(target) is None:
+        result = AppTestResponse(status="not_installed", message="Not installed.")
+    else:
+        app = control.catalog.get(target)
+        assert app is not None
+        state = control.store.states().get(target)
+        if state is None:
+            result = AppTestResponse(
+                status="blocked", message=f"{app.name} is blocked. Allow it first."
+            )
+        else:
+            # "Ask every time" is not evaluated here: that would leave a
+            # pending confirmation behind for a test nobody asked to run.
+            decision = (
+                control.authorize(target, "Test access") if state == "allowed" else None
+            )
+            if decision is not None and decision.status != "ok":
+                result = AppTestResponse(
+                    status="blocked", message=f"{app.name} isn't allowed."
+                )
+            elif target == SPOTIFY:
+                result = _spotify_test(runtime)
+            else:
+                result = AppTestResponse(
+                    status="working",
+                    message="Working."
+                    + (" Sam asks you first each time." if state == "confirm" else ""),
+                )
+    runtime.activity.add("permission", "Access tested", result.status)
+    return result
+
+
+def _spotify_test(runtime: DesktopRuntime) -> AppTestResponse:
+    cdi = getattr(runtime, "app_commands", None)
+    spotify = getattr(cdi, "spotify", None)
+    if spotify is None:
+        return AppTestResponse(
+            status="not_installed", message="Spotify isn't available."
+        )
+    played = spotify.run("now_playing")
+    if played.ok:
+        return AppTestResponse(status="working", message="Working.")
+    if played.reason == "automation_required":
+        return AppTestResponse(
+            status="needs",
+            message="macOS permission needed: let Sam control Spotify (Automation).",
+        )
+    return AppTestResponse(status="needs", message="Open Spotify, then test again.")
 
 
 @router.post("/apps/os-settings", response_model=AppsStatus)

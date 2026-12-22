@@ -62,7 +62,7 @@ export function accessRows(status: StatusResponse | null, grants: GrantInfo[], g
         state: computer === "not_configured" ? "not_configured" : "confirm_required",
         detail:
           computer === "not_configured"
-            ? "Off. Turn on “Let Sam control allowed apps” under Applications below."
+            ? "Off (Private). Choose Balanced or Power User under Applications below."
             : "On, only inside apps you allowed. Typing and destructive actions always ask first.",
       } satisfies AccessRow;
     })(),

@@ -280,6 +280,7 @@ class ContextualVoiceAgent:
         commands: Callable[[str, str], str | None] | None = None,
         personalizer: Callable[[str, str], tuple[str | None, bool]] | None = None,
         learner: Callable[[str], None] | None = None,
+        recorder: Callable[[str, str, str | None], None] | None = None,
     ) -> None:
         self._agent = agent
         # Personal Life Memory (trusted): owner memory commands answered
@@ -288,6 +289,8 @@ class ContextualVoiceAgent:
         self._commands = commands
         self._personalizer = personalizer
         self._learner = learner
+        # Continuity: persist each completed exchange to the owner's thread.
+        self._recorder = recorder
         # True when a reply breaks the active language policy (trusted); gets
         # the reply and the policy's decided response language.
         self._language_guard = language_guard
@@ -302,6 +305,11 @@ class ContextualVoiceAgent:
         self._generation = generation
         self.conversation_id: str | None = None
         self.error_code: str | None = None
+
+    def _record(self, owner_text: str, reply: str, language: str | None) -> None:
+        if self._recorder is not None:
+            with contextlib.suppress(Exception):
+                self._recorder(owner_text, reply, language)
 
     def execute(
         self,
@@ -332,6 +340,7 @@ class ContextualVoiceAgent:
                 self.conversation_id = self._store.complete(
                     self._principal, turn, request.message, command
                 )
+                self._record(request.message, command, response_language)
                 return AgentResponse(message=command, execution_id=execution_id)
             grounding = self._grounder(request.message) if self._grounder else None
             history_text = (
@@ -342,13 +351,12 @@ class ContextualVoiceAgent:
                 if self._personalizer
                 else (None, False)
             )
+            # ONE owner part (voice style + style/continuity/Memory) and the
+            # Knowledge part: the app note makes three, the agent's limit.
+            owner_part = "\n\n".join(p for p in (self._style, personal_text) if p)
             context = [
                 part
-                for part in (
-                    self._style,
-                    personal_text,
-                    grounding.context if grounding else None,
-                )
+                for part in (owner_part, grounding.context if grounding else None)
                 if part
             ]
             extra: dict[str, Any] = (
@@ -417,6 +425,7 @@ class ContextualVoiceAgent:
             if self._learner is not None:
                 with contextlib.suppress(Exception):
                     self._learner(request.message)
+            self._record(request.message, response.message, response_language)
             return response
         except (ConversationEnded, ConversationBusy) as error:
             self.error_code = error.error_code
