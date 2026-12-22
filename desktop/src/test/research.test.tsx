@@ -54,3 +54,40 @@ describe("Live web research", () => {
     await waitFor(() => expect(bridge.setAppControl).toHaveBeenCalledWith({ control: false, powerUser: false }));
   });
 });
+
+describe("Sam's own improvement steps", () => {
+  it("asks for each approved step in turn", async () => {
+    const step = (id: string, reason: string) => ({
+      confirmation_id: id, action: "execute", resource: "code", scope: `sam:${id}`,
+      risk: "high" as const, target: null, reason, expires_at: "2026-12-22T12:05:00Z",
+    });
+    const launchApp = vi.fn()
+      .mockResolvedValueOnce({ status: "confirmation_required" as const, reason_code: null, reference_id: null,
+        app_name: "Sam", confirmation_id: "typecheck", message: "Approve to run the typecheck.", challenge: step("typecheck", "Self-improvement: typecheck") })
+      .mockResolvedValueOnce({ status: "ok" as const, reason_code: null, reference_id: null, challenge: null,
+        app_name: "Sam", confirmation_id: null, message: "Running the full test suite now (a few minutes)." });
+    const bridge = mockBridge({
+      chat: vi.fn(async () => ({
+        status: "ok" as const, reason_code: null, message: null, reference_id: "r1",
+        reply: "Edited src/sam/x.py: clearer text. Approve to run lint.",
+        language: "en" as const, direction: "ltr" as const, challenge: step("lint", "Self-improvement: lint"),
+      })),
+      decideConfirmation: vi.fn(async (id: string) => ({ status: "approved" as const, confirmation_id: id })),
+      launchApp,
+    });
+    renderApp(bridge);
+    const user = userEvent.setup();
+    await screen.findByLabelText("Connection: Connected");
+    await user.click(screen.getByRole("button", { name: "Type to Sam" }));
+    await user.type(screen.getByLabelText("Message Sam"), "Sam, improve one status message");
+    await user.click(screen.getByRole("button", { name: "Send message" }));
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(launchApp).toHaveBeenCalledWith(null, "lint"));
+    await waitFor(() => expect(screen.getByRole("alertdialog")).toHaveTextContent(/typecheck/i));
+    await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(bridge.decideConfirmation).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(launchApp).toHaveBeenCalledWith(null, "typecheck"));
+    expect(launchApp).toHaveBeenCalledTimes(2); // the chain ends when no step is pending
+    expect(bridge.decideConfirmation).toHaveBeenCalledWith("typecheck", true, undefined);
+  });
+});

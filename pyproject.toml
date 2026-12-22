@@ -112,5 +112,7 @@ module = [
     "huggingface_hub.*",
     "numpy",
     "numpy.*",
+    "tokenizers",
+    "tokenizers.*",
 ]
 ignore_missing_imports = true

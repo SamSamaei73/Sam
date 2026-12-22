@@ -298,6 +298,9 @@ export function SamProvider({
       {children}
       {pending ? (
         <ConfirmationDialog
+          // A fresh dialog per confirmation: a chained step must never
+          // inherit the previous step's "submitted" state.
+          key={pending.challenge.confirmation_id}
           challenge={pending.challenge}
           error={pending.error}
           onApprove={(stepUp) => pending.resolve({ approved: true, stepUp })}
