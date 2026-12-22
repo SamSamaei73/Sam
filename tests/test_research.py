@@ -206,6 +206,9 @@ def test_current_or_explicit_research_needs_the_web(text: str) -> None:
         "Explain recursion",
         "Remember that I like tea",
         "Write a haiku about rain",
+        # Live regression: a continuity question must never go to a search engine.
+        "What were we working on recently?",
+        "What did we decide about our plan this week?",
     ],
 )
 def test_personal_commands_and_timeless_questions_stay_offline(text: str) -> None:

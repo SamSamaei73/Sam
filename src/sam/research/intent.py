@@ -43,7 +43,8 @@ _QUESTION = re.compile(
 )
 # Never web: the owner's own data, Sam itself, app control, memory commands.
 _PERSONAL = re.compile(
-    r"\b(?:my|me|mine|i|i'm|i've|remember|forget|you\s+remember|about\s+me|"
+    r"\b(?:my|me|mine|i|i'm|i've|we|we're|we've|us|our|ours|remember|forget|"
+    r"you\s+remember|about\s+me|"
     r"this\s+chat|this\s+conversation|our\s+conversation|we\s+(?:discussed|talked)|"
     r"earlier|handbook|document|pdf|file|folder|knowledge)\b"
     r"|(?:من|یادت|حافظه)",
