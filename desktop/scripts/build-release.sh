@@ -15,6 +15,7 @@
 #                           (SAM_DEV_SELF_IMPROVEMENT_REPO) so Sam can run its
 #                           bounded, owner-approved self-improvement loop on
 #                           it. Never distribute such a build.
+#   --dev-self-improvement=/abs/checkout  the same, for a separate checkout.
 set -euo pipefail
 # Dev-only switches are compiled in ONLY by explicit flags, never inherited.
 unset SAM_DEV_VOICE_IDENTITY_BYPASS SAM_DEV_SELF_IMPROVEMENT_REPO
@@ -23,6 +24,12 @@ for arg in "$@"; do
     --dev-voice-test-mode) export SAM_DEV_VOICE_IDENTITY_BYPASS=1 ;;
     --dev-self-improvement)
       SAM_DEV_SELF_IMPROVEMENT_REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+      export SAM_DEV_SELF_IMPROVEMENT_REPO ;;
+    --dev-self-improvement=/*)
+      # A separate development checkout (e.g. outside TCC-protected folders
+      # such as ~/Documents, so Sam never waits on a folder-access prompt).
+      SAM_DEV_SELF_IMPROVEMENT_REPO="${arg#--dev-self-improvement=}"
+      [ -d "$SAM_DEV_SELF_IMPROVEMENT_REPO/.git" ] || { echo "not a git checkout: $SAM_DEV_SELF_IMPROVEMENT_REPO" >&2; exit 2; }
       export SAM_DEV_SELF_IMPROVEMENT_REPO ;;
     *) echo "unknown option: $arg" >&2; exit 2 ;;
   esac
