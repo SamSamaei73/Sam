@@ -99,6 +99,22 @@ def test_music_requests_parse(text: str, verb: str, arg: str) -> None:
 
 
 @pytest.mark.parametrize(
+    ("text", "verb"),
+    [
+        ("Play your music in Spotify.", "play"),
+        ("Play my music", "play"),
+        ("So, play the next music.", "next"),
+        ("Okay, play the previous song", "previous"),
+        ("Um, pause the music.", "pause"),
+    ],
+)
+def test_spoken_media_phrasings_parse(text: str, verb: str) -> None:
+    # Live voice transcripts ("Play music" heard as "Play your music in Spotify").
+    intent = parse_intent(text)
+    assert intent is not None and intent.verb == verb
+
+
+@pytest.mark.parametrize(
     "text",
     ["Play a game with me", "Search the web for the best song of 2020", "Play the piano for me"],
 )

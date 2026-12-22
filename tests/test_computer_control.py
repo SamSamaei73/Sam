@@ -35,6 +35,7 @@ def mac(monkeypatch: Any) -> dict[str, Any]:
         lambda targets, everything=False: state["requests"].append((targets, everything)) or True,
     )  # fmt: skip
     monkeypatch.setattr(os_permissions, "probe_app", lambda b: state["probe"])
+    monkeypatch.setattr(os_permissions, "fresh_trust", lambda targets=(): None)
     monkeypatch.setattr(cc, "open_settings", lambda: state["opened"].append(1) or True)
     return state
 
@@ -144,3 +145,23 @@ def test_os_grant_never_authorizes_inside_sam(tmp_path: Any, mac: dict[str, Any]
 def test_settings_url_is_the_override_pane_not_assistive_accessibility() -> None:
     url = os_permissions.SETTINGS_URLS["accessibility"]
     assert url.endswith("Privacy_Accessibility") and "AccessibilityApps" not in url
+
+
+def test_a_grant_made_while_sam_runs_is_seen_without_restart(mac: dict[str, Any], monkeypatch: Any) -> None:
+    # In-process trust is cached by macOS; a fresh child process sees the grant.
+    monkeypatch.setattr(
+        os_permissions, "fresh_trust",
+        lambda targets=(): {"any": True, "all": False, "targets": {b: b == "com.apple.TextEdit" for b in targets}},
+    )  # fmt: skip
+    assert cc.status(_settings()).state == "partial"
+
+
+def test_fresh_check_only_when_in_process_says_no(monkeypatch: Any) -> None:
+    calls: list[int] = []
+    monkeypatch.setattr(os_permissions, "fresh_trust", lambda targets=(): calls.append(1) or {"any": True})
+    monkeypatch.setattr(os_permissions, "accessibility_granted", lambda: True)
+    assert os_permissions.accessibility_granted_fresh() and calls == []
+    monkeypatch.setattr(os_permissions, "accessibility_granted", lambda: False)
+    assert os_permissions.accessibility_granted_fresh() and calls == [1]
+    monkeypatch.setattr(os_permissions, "fresh_trust", lambda targets=(): None)
+    assert os_permissions.accessibility_granted_fresh() is False

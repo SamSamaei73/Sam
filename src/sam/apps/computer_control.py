@@ -167,9 +167,20 @@ def status(settings: object, *, probe: str | None = None) -> ControlStatus:
         return ControlStatus("unavailable", os_version, False, None, identity=ident)
     targeted = os_permissions.targeted_control_supported()
     full = os_permissions.full_override_allowed()
+    local = {b: os_permissions.control_allowed(b) for b in CONTROL_TARGETS}
+    if not full and not all(local.values()):
+        # Grants made while Sam runs are only visible to a fresh process.
+        fresh = os_permissions.fresh_trust(tuple(CONTROL_TARGETS))
+        if fresh is not None:
+            full = bool(fresh.get("all")) or full
+            seen = fresh.get("targets")
+            if isinstance(seen, dict):
+                local = {
+                    b: bool(seen.get(b)) or bool(local[b]) for b in CONTROL_TARGETS
+                }
     targets: dict[str, str] = {}
     for bundle in CONTROL_TARGETS:
-        allowed = os_permissions.control_allowed(bundle)
+        allowed = local[bundle]
         targets[bundle] = (
             "unknown" if allowed is None else "allowed" if allowed else "not_allowed"
         )

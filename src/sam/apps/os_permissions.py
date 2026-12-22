@@ -292,6 +292,58 @@ def _ax_trusted(targets: tuple[str, ...] | None, prompt: bool) -> bool | None:
                 cf.CFRelease(ref)
 
 
+# macOS answers trust checks from a per-process cache: a grant the owner makes
+# while Sam runs isn't seen until restart (observed live on 27.3). When the
+# in-process answer is "no", re-ask from a short-lived child process (still
+# attributed to Sam.app), at most every few seconds. A stale "yes" is safe:
+# macOS refuses the actual request (kAXErrorAPIDisabled).
+_FRESH_CODE = (
+    "import json,sys;sys.path[:0]=json.loads(sys.argv[1]);"
+    "from sam.apps import os_permissions as o;"
+    "t=sys.argv[2:];print(json.dumps({"
+    "'any':o.accessibility_granted(),'all':o._ax_trusted((o.ALL_APPLICATIONS,),False)"
+    " if o.targeted_control_supported() else o.accessibility_granted(),"
+    "'targets':{b:o._ax_trusted((b,),False) for b in t}"
+    " if o.targeted_control_supported() else {}}))"
+)
+_fresh_cache: dict[str, object] = {}
+_FRESH_TTL = 3.0
+
+
+def fresh_trust(targets: tuple[str, ...] = ()) -> dict[str, object] | None:
+    import json
+    import sys
+    import time
+
+    key = ",".join(targets)
+    cached = _fresh_cache.get(key)
+    now = time.monotonic()
+    if isinstance(cached, tuple) and now - cached[0] < _FRESH_TTL:
+        return cached[1]  # type: ignore[no-any-return]
+    try:
+        done = subprocess.run(
+            [sys.executable, "-I", "-B", "-c", _FRESH_CODE,
+             json.dumps([p for p in sys.path if p]), *targets],
+            capture_output=True, text=True, timeout=10, check=False,
+        )  # fmt: skip
+        value = json.loads(done.stdout) if done.returncode == 0 else None
+    except Exception:
+        value = None
+    if isinstance(value, dict):
+        _fresh_cache[key] = (now, value)
+        return value
+    return None
+
+
+def accessibility_granted_fresh() -> bool:
+    """In-process check first; on "no", one fresh re-check (see above)."""
+
+    if accessibility_granted():
+        return True
+    fresh = fresh_trust()
+    return bool(fresh and fresh.get("any"))
+
+
 def control_allowed(bundle_id: str) -> bool | None:
     """May Sam control this app (macOS 27.3 per-app grant, or full override)?
     Read-only: never prompts."""

@@ -97,13 +97,15 @@ _PLEASE = re.compile(
     r"^(?:please|can you|could you|would you|لطفاً|لطفا)\s+", re.IGNORECASE
 )
 _TAIL = re.compile(r"[\s.!?؟،,]+$")
-_MEDIA_NOUN = r"(?:the\s+|some\s+|my\s+)?(?:music|song|track|playback|spotify)"
+# Spoken fillers speech-to-text keeps at the start ("So, play the next song").
+_FILLER = re.compile(r"^(?:so|ok(?:ay)?|um+|uh+|and|now|alright|right)[\s,،]+", re.I)
+_MEDIA_NOUN = r"(?:the\s+|some\s+|my\s+|your\s+)?(?:music|song|track|playback|spotify)"
 
 _EN: list[tuple[re.Pattern[str], str, str]] = [
     (re.compile(rf"^(?:play|resume|start|unpause)(?:\s+{_MEDIA_NOUN}|\s+(?:something|anything)|\s+some\s+music)?(?:\s+(?:on|in)\s+spotify)?$", re.I), caps.MEDIA_PLAYBACK, "play"),
     (re.compile(rf"^(?:pause|stop)(?:\s+{_MEDIA_NOUN})(?:\s+(?:on|in)\s+spotify)?$|^pause$", re.I), caps.MEDIA_PLAYBACK, "pause"),
-    (re.compile(r"^(?:(?:play\s+)?(?:the\s+)?next(?:\s+(?:song|track))?|skip(?:\s+(?:this\s+)?(?:song|track))?)$", re.I), caps.MEDIA_PLAYBACK, "next"),
-    (re.compile(r"^(?:(?:play\s+)?(?:the\s+)?(?:previous|last)\s+(?:song|track)|previous|go back a (?:song|track))$", re.I), caps.MEDIA_PLAYBACK, "previous"),
+    (re.compile(r"^(?:(?:play\s+)?(?:the\s+)?next(?:\s+(?:song|track|music|one))?|skip(?:\s+(?:this\s+)?(?:song|track))?)$", re.I), caps.MEDIA_PLAYBACK, "next"),
+    (re.compile(r"^(?:(?:play\s+)?(?:the\s+)?(?:previous|last)\s+(?:song|track|music|one)|previous|go back a (?:song|track))$", re.I), caps.MEDIA_PLAYBACK, "previous"),
     (re.compile(r"^(?:what(?:'s| is)\s+(?:playing|this song)(?:\s+(?:now|on spotify))?|what song is (?:this|playing))$", re.I), caps.MEDIA_PLAYBACK, "now_playing"),
     (re.compile(r"^scroll\s+(?P<arg>down|up)(?:\s+(?:a\s+bit|a\s+little|more|some))?$", re.I), caps.SCROLL, "scroll"),
     (re.compile(r"^type(?:\s+in|\s+out)?[\s:]+(?P<arg>.+)$", re.I | re.S), caps.KEYBOARD_TYPE, "type"),
@@ -202,6 +204,8 @@ _TYPE_ALLOWED = re.compile(r"^[^\x00-\x08\x0b-\x1f\x7f]+$")
 
 def clean(text: str) -> str:
     text = _LEAD.sub("", text.strip())
+    text = _FILLER.sub("", text)
+    text = _LEAD.sub("", text)
     text = _PLEASE.sub("", text)
     return _TAIL.sub("", text).strip()
 

@@ -173,9 +173,15 @@ def _frameworks() -> _Frameworks:
 
 def accessibility_granted() -> bool:
     try:
-        return bool(_frameworks().cg.AXIsProcessTrusted())
+        if _frameworks().cg.AXIsProcessTrusted():
+            return True
     except OSError:
         return False
+    # The in-process answer is cached by macOS: a grant made while Sam runs
+    # only shows up in a fresh process.
+    from sam.apps.os_permissions import accessibility_granted_fresh
+
+    return accessibility_granted_fresh()
 
 
 def screen_capture_granted() -> bool:
