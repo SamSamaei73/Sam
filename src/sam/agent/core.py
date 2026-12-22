@@ -53,7 +53,7 @@ class AgentCore:
 
         message = request.message.strip()
         if not message:
-            raise InvalidRequestError("message must not be blank")
+            raise InvalidRequestError("message must not be blank or whitespace-only")
         if response_language is not None and response_language not in INSTRUCTIONS:
             raise InvalidRequestError("unsupported response language")
         if (
