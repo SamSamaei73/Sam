@@ -526,25 +526,37 @@ export function SessionProvider({
    * names only the pending action and the PermissionEngine decides again.
    */
   const confirmAppAction = useCallback(
-    async (challenge: Challenge) => {
-      const pending: AppActionResponse = {
-        status: "confirmation_required",
-        reason_code: "confirmation_required",
-        message: null,
-        reference_id: null,
-        challenge,
-        app_name: challenge.target,
-        confirmation_id: challenge.confirmation_id,
-      };
-      const outcome = await confirmable((confirmationId) =>
-        confirmationId ? bridge.launchApp(null, confirmationId) : Promise.resolve(pending),
-      );
-      const name = outcome.app_name ?? challenge.target ?? "the app";
-      append({
-        role: outcome.status === "ok" ? "sam" : "notice",
-        text: outcome.status === "ok" ? `Opened ${name}.` : outcome.message ?? `${name} wasn't opened.`,
-        status: outcome.status === "ok" ? "ok" : "failed",
-      });
+    async (first: Challenge): Promise<void> => {
+      // A multi-step action (Sam's own self-improvement: lint → typecheck →
+      // tests → checkpoint) asks for each step in turn, bounded.
+      let challenge: Challenge = first;
+      for (let step = 0; step < 6; step += 1) {
+        const current = challenge;
+        const pending: AppActionResponse = {
+          status: "confirmation_required",
+          reason_code: "confirmation_required",
+          message: null,
+          reference_id: null,
+          challenge: current,
+          app_name: current.target,
+          confirmation_id: current.confirmation_id,
+        };
+        const outcome = await confirmable((confirmationId) =>
+          confirmationId ? bridge.launchApp(null, confirmationId) : Promise.resolve(pending),
+        );
+        if (outcome.status === "confirmation_required" && outcome.challenge) {
+          if (outcome.message) append({ role: "sam", text: outcome.message, status: "ok" });
+          challenge = outcome.challenge;
+          continue;
+        }
+        const name = outcome.app_name ?? current.target ?? "the app";
+        append({
+          role: outcome.status === "ok" ? "sam" : "notice",
+          text: outcome.status === "ok" ? outcome.message ?? `Opened ${name}.` : outcome.message ?? `${name} wasn't opened.`,
+          status: outcome.status === "ok" ? "ok" : "failed",
+        });
+        return;
+      }
     },
     [append, bridge, confirmable],
   );
@@ -572,6 +584,7 @@ export function SessionProvider({
             language: result.language,
             direction: result.direction,
             citations: result.citations ?? [],
+            sources: result.sources ?? [],
           });
           setExchange({ heard, reply });
           if (result.challenge) await confirmAppAction(result.challenge);

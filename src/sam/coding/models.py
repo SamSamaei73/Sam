@@ -122,6 +122,11 @@ class CodingOperation(StrEnum):
     RUN_LINT = "run_lint"
     RUN_TYPECHECK = "run_typecheck"
     VERIFY_DIFF = "verify_diff"
+    # A LOCAL commit of named, already-changed files on a development
+    # branch (never main/master, never push, never amend/reset/force).
+    CHECKPOINT_COMMIT = "checkpoint_commit"
+    # Read-only literal text search over the repository's text files.
+    SEARCH_TEXT = "search_text"
 
 
 class RepositoryContext(BaseModel):
@@ -324,6 +329,30 @@ class GitStatusResult(BaseModel):
     truncated: bool
 
 
+class SearchHit(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    path: str
+    line: int
+    text: str = Field(max_length=240)
+
+
+class SearchResult(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    hits: tuple[SearchHit, ...]
+    files_scanned: int
+    truncated: bool
+
+
+class CheckpointResult(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    commit: str = Field(min_length=7, max_length=40)
+    branch: str = Field(min_length=1, max_length=100)
+    paths: tuple[str, ...]
+
+
 class GitDiffResult(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -419,6 +448,8 @@ class CodingOperationResult(BaseModel):
     file_write: FileWriteResult | None = None
     command_result: CommandExecutionResult | None = None
     verification_status: VerificationStatus | None = None
+    checkpoint: CheckpointResult | None = None
+    search: SearchResult | None = None
 
     @field_validator("created_at")
     @classmethod
@@ -596,7 +627,6 @@ class CodingAuditEvent(BaseModel):
         if value.tzinfo is None:
             raise ValueError("audit timestamps must be timezone-aware")
         return value
-
 
 
 __all__ = [

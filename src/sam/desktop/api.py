@@ -14,6 +14,7 @@ import base64
 import binascii
 import contextlib
 import inspect
+import re
 from collections.abc import Sequence
 from datetime import datetime
 from typing import Any, Literal
@@ -74,6 +75,7 @@ from sam.desktop.models import (
     VoiceWakeRequest,
     VoiceWakeResponse,
 )
+from sam.desktop.research_flow import research_for, strip_source_tags, used_sources
 from sam.desktop.runtime import (
     KNOWLEDGE_COLLECTION,
     DesktopRuntime,
@@ -492,6 +494,39 @@ _COMMAND_LABEL = {
 }
 
 
+_SELF_IMPROVE = re.compile(
+    r"^\s*(?:hey\s+)?sam[,،:]?\s+(?:please\s+|can\s+you\s+|could\s+you\s+)?"
+    r"improve\s+(?P<goal>.{8,300}?)[.!?]?\s*$",
+    re.IGNORECASE | re.S,
+)
+
+
+_CONTINUE_IMPROVING = re.compile(
+    r"^\s*(?:hey\s+)?sam[,،:]?\s+(?:continue|finish|check\s+on)\s+(?:the\s+|your\s+)?"
+    r"(?:self[-\s]?)?improvement[.!?]?\s*$",
+    re.IGNORECASE,
+)
+
+
+def _self_improvement(runtime: DesktopRuntime, message: str) -> Any:
+    """ "Sam, improve …" in a development build: Sam's own bounded loop. Only
+    the owner's typed message starts it (never web, tool or model text)."""
+
+    worker = getattr(runtime, "improvement_worker", None)
+    if worker is None:
+        return None
+    if _CONTINUE_IMPROVING.match(message):
+        outcome = worker.proceed(wait=2.0)
+        runtime.activity.add("improvement", "Self-improvement", outcome.status)
+        return outcome
+    match = _SELF_IMPROVE.match(message)
+    if match is None:
+        return None
+    outcome = worker.start(match.group("goal"))
+    runtime.activity.add("improvement", "Self-improvement", outcome.status)
+    return outcome
+
+
 def _owner_command(
     runtime: DesktopRuntime, message: str, language: str, ref: str
 ) -> str | None:
@@ -633,6 +668,20 @@ def _chat(payload: ChatRequest, runtime: DesktopRuntime) -> ChatResponse:
     # Owner Memory / self-improvement commands: trusted code, before any
     # model, provider-independent ("remember that…", "what do you remember
     # about me?", "forget…", "Sam, improve…").
+    improving = _self_improvement(runtime, payload.message)
+    if improving is not None:
+        return ChatResponse(
+            status="ok",
+            reply=improving.message,
+            reference_id=execution_id,
+            language="en",
+            direction="ltr",
+            challenge=(
+                _challenge(runtime, improving.confirmation_id)
+                if improving.status == "confirmation_required"
+                else None
+            ),
+        )
     handled = _owner_command(
         runtime, payload.message, language.response_language, execution_id
     )
@@ -665,13 +714,24 @@ def _chat(payload: ChatRequest, runtime: DesktopRuntime) -> ChatResponse:
     # Knowledge grounding (PermissionEngine READ KNOWLEDGE inside retrieve):
     # only a few relevant passages, framed as untrusted reference data.
     grounding = ground_for(runtime, payload.message)
+    # Live web research for current / explicit research requests: Sam-owned
+    # bounded fetches; the model only sees the dated evidence block.
+    research = research_for(
+        runtime, payload.message, payload.thread_id, language.response_language
+    )
+    if research is not None and research.reply is not None:
+        return ChatResponse(
+            status="ok", reply=research.reply, reference_id=execution_id,
+            language=language.response_language, direction=language.direction,
+        )  # fmt: skip
+    evidence = "\n\n".join(
+        p for p in (grounding.context, research.context if research else None) if p
+    )
     # ONE small owner-context block (style + continuity + Personal Life
     # Memory) and this thread's recent turns as working context.
     personal = _owner_context(runtime, payload.message, payload.thread_id)
     context = [
-        part
-        for part in (personal.text if personal else None, grounding.context)
-        if part
+        part for part in (personal.text if personal else None, evidence or None) if part
     ]
     extra: dict[str, Any] = (
         {"context": context} if context and accepts_context(runtime.agent) else {}
@@ -754,9 +814,16 @@ def _chat(payload: ChatRequest, runtime: DesktopRuntime) -> ChatResponse:
         cited = ()
     if cited:
         runtime.activity.add("knowledge", "Answer grounded in Knowledge", "cited")
+    web = (
+        used_sources(response.message, research.sources)
+        if research is not None and research.sources
+        else []
+    )
+    reply_text = strip_citation_tags(response.message) or response.message
     return ChatResponse(
         status="ok",
-        reply=strip_citation_tags(response.message) or response.message,
+        reply=strip_source_tags(reply_text) if web else reply_text,
+        sources=web,
         citations=_citations(cited),
         reference_id=execution_id,
         language=language.response_language,
@@ -1168,6 +1235,9 @@ def decide(
         "Confirmation answered",
         "approved" if payload.approved else "denied",
     )
+    worker = getattr(runtime, "improvement_worker", None)
+    if not payload.approved and worker is not None:
+        worker.declined(payload.confirmation_id)  # puts the file back
     return DecisionResponse(
         status="approved" if payload.approved else "denied",
         confirmation_id=payload.confirmation_id,

@@ -71,6 +71,7 @@ class Bridge:
         model_settings: Any = None,
         voice_identity_mode: str = "owner_verified",
         speech_profile_id: str = "sam_default",
+        self_improvement_repo: str | None = None,
     ) -> None:
         self.agent = agent or StubAgent()
         self.stt = stt
@@ -80,6 +81,7 @@ class Bridge:
             desktop_step_up_secret=SecretStr(step_up) if step_up else None,
             voice_identity_mode=voice_identity_mode,
             knowledge_embeddings="off",  # type: ignore[arg-type]
+            self_improvement_repo=self_improvement_repo,
         )
         self.settings = settings
         profiles = None

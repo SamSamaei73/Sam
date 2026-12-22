@@ -68,6 +68,7 @@ CHOICES: dict[str, tuple[str, ...]] = {
     # How much Sam says by default. Concise: 1-4 short sentences or a short
     # action confirmation; detail only when the owner asks for it.
     "response.style": ("concise", "balanced", "detailed"),
+    "web.research": ("on", "off"),
     # Local AI: where Sam's language model runs, and which on-device model.
     "model.routing_mode": ("auto", "cloud_best", "local_private", "offline_only"),
     "model.local_model": (

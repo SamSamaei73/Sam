@@ -11,12 +11,19 @@
 #                           check bypassed for ordinary voice turns; shown in
 #                           Settings as "Development voice identity bypass
 #                           enabled"). Never distribute such a build.
+#   --dev-self-improvement  DEVELOPMENT ONLY: compile this checkout's path in
+#                           (SAM_DEV_SELF_IMPROVEMENT_REPO) so Sam can run its
+#                           bounded, owner-approved self-improvement loop on
+#                           it. Never distribute such a build.
 set -euo pipefail
-# The bypass is compiled in ONLY by the explicit flag, never inherited.
-unset SAM_DEV_VOICE_IDENTITY_BYPASS
+# Dev-only switches are compiled in ONLY by explicit flags, never inherited.
+unset SAM_DEV_VOICE_IDENTITY_BYPASS SAM_DEV_SELF_IMPROVEMENT_REPO
 for arg in "$@"; do
   case "$arg" in
     --dev-voice-test-mode) export SAM_DEV_VOICE_IDENTITY_BYPASS=1 ;;
+    --dev-self-improvement)
+      SAM_DEV_SELF_IMPROVEMENT_REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+      export SAM_DEV_SELF_IMPROVEMENT_REPO ;;
     *) echo "unknown option: $arg" >&2; exit 2 ;;
   esac
 done

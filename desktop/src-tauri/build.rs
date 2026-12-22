@@ -102,6 +102,7 @@ const COMMANDS: &[&str] = &[
 fn main() {
     // Development Voice Test Mode is a COMPILE-TIME choice (see sidecar.rs).
     println!("cargo:rerun-if-env-changed=SAM_DEV_VOICE_IDENTITY_BYPASS");
+    println!("cargo:rerun-if-env-changed=SAM_DEV_SELF_IMPROVEMENT_REPO");
     tauri_build::try_build(
         tauri_build::Attributes::new()
             .app_manifest(tauri_build::AppManifest::new().commands(COMMANDS)),

@@ -163,7 +163,7 @@ export interface SamBridge {
   /** Open one app, or retry ONE pending app action by its confirmation id. */
   launchApp(bundleId: string | null, confirmationId?: string): Promise<AppActionResponse>;
   setPlace(name: string, path: string | null): Promise<AppsStatus>;
-  setAppControl(change: { control?: boolean; powerUser?: boolean }): Promise<AppsStatus>;
+  setAppControl(change: { control?: boolean; powerUser?: boolean; webResearch?: boolean }): Promise<AppsStatus>;
   openOsSettings(permission: OSPermission): Promise<AppsStatus>;
   /** "Test": a read-only check of one app or macOS permission. */
   testAccess(target: AccessTestTarget): Promise<AccessTestResult>;

@@ -211,6 +211,53 @@ export function ApplicationsAccess() {
         ))}
       </div>
 
+      <div className="apps-switches">
+        <label className="apps-switch">
+          <input
+            type="checkbox"
+            role="switch"
+            aria-checked={control}
+            checked={control}
+            disabled={disabled}
+            onChange={(e) => void act(() => bridge.setAppControl(
+              e.target.checked ? { control: true } : { control: false, powerUser: false },
+            ))}
+          />
+          <span>
+            <strong>Allow Sam to control approved applications</strong>
+            <span className="muted small"> {control ? "On" : "Off"}: clicks, typing and playback in the apps you allow below.</span>
+          </span>
+        </label>
+        {status.web_research && status.web_research !== "unavailable" ? (
+          <div className="apps-switch" data-state={status.web_research}>
+            <label>
+              <input
+                type="checkbox"
+                role="switch"
+                aria-checked={status.web_research === "allowed"}
+                checked={status.web_research === "allowed"}
+                disabled={disabled || status.web_research === "offline"}
+                onChange={(e) => void act(() => bridge.setAppControl({ webResearch: e.target.checked }))}
+              />
+              <span>
+                <strong>Web research</strong>
+                <span className={`os-state os-state-${status.web_research === "allowed" ? "ok" : "needs"}`}>
+                  {status.web_research === "allowed" ? "ALLOWED" : status.web_research === "offline" ? "OFFLINE ONLY" : "BLOCKED"}
+                </span>
+                <span className="muted small">
+                  {" "}Sam searches and reads public web pages for current information and shows the sources. Pages never
+                  get access to your Mac, files or accounts.
+                </span>
+              </span>
+            </label>
+            <button type="button" className="btn small" disabled={disabled} aria-label="Test Web research" onClick={() => void test("web")}>
+              Test
+            </button>
+            {tests.web ? <span className="muted small" role="status">{tests.web}</span> : null}
+          </div>
+        ) : null}
+      </div>
+
       <ul className="os-permissions" aria-label="macOS permissions">
         {OS.map((p) => {
           const state = osState(p);

@@ -388,8 +388,10 @@ def test_permissions_list_and_revoke_only() -> None:
     grants = bridge.get("/permissions").json()["grants"]
     assert grants and all(g["status"] == "active" for g in grants)
     assert not any(g["scope"] == "*" for g in grants)
-    # Phase 14 adds PROFESSIONAL, 15 PROACTIVE and 16 CAREER; nothing else.
+    # Phase 14 adds PROFESSIONAL, 15 PROACTIVE and 16 CAREER, and live web
+    # research reads public pages (BROWSER READ ``web``); nothing else.
     assert {g["resource"] for g in grants} == {
+        "browser",
         "knowledge",
         "professional",
         "proactive",
@@ -892,6 +894,7 @@ def test_bootstrap_grants_are_exactly_the_documented_set_and_audited() -> None:
     """Exhaustive review of what authority the desktop starts with."""
 
     baseline = {
+        ("browser", "read", "web"),
         ("knowledge", "write", "default:ingest"),
         ("knowledge", "read", "default:list"),
         ("knowledge", "read", "default:retrieve"),
@@ -936,6 +939,7 @@ def test_bootstrap_grants_are_exactly_the_documented_set_and_audited() -> None:
         assert "*" not in g["scope"] and g["scope"] != ""
     # Nothing for MCP/computer/coding/memory/email/etc.
     assert {g["resource"] for g in grants} <= {
+        "browser",
         "knowledge",
         "professional",
         "proactive",

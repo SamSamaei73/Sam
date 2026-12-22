@@ -89,6 +89,12 @@ class Settings(BaseSettings):
     # Owner-approved Mac application control (launch/open via /usr/bin/open,
     # PermissionEngine-checked). The desktop app turns it on.
     app_control_enabled: bool = False
+    # Live web research through Sam's bounded fetcher (public pages only).
+    # The desktop app turns it on; tests and servers stay offline.
+    web_research_enabled: bool = False
+    # DEVELOPMENT builds only: Sam's own repository for its bounded
+    # self-improvement loop (compiled into a dev shell; unset otherwise).
+    self_improvement_repo: str | None = None
     # Trusted deployment constraint (never prompt-controlled). The Claude
     # subscription provider works ONLY in owner_local mode.
     deployment_mode: DeploymentMode = DeploymentMode.OWNER_LOCAL

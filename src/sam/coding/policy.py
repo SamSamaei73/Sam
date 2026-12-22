@@ -32,6 +32,7 @@ import re
 
 from sam.coding.models import CodingOperation
 from sam.coding.operations import (
+    CheckpointCommitOperation,
     CodingOperationRequest,
     CreateFileOperation,
     GetGitDiffOperation,
@@ -43,6 +44,7 @@ from sam.coding.operations import (
     RunLintOperation,
     RunTestsOperation,
     RunTypecheckOperation,
+    SearchTextOperation,
     VerifyDiffOperation,
 )
 from sam.memory.sanitization import looks_like_secret as _content_looks_like_secret
@@ -72,6 +74,10 @@ _OPERATION_TO_RESOURCE_ACTION: dict[CodingOperation, _ResourceAction] = {
     CodingOperation.RUN_LINT: (_R.CODE, _A.EXECUTE),
     CodingOperation.RUN_TYPECHECK: (_R.CODE, _A.EXECUTE),
     CodingOperation.VERIFY_DIFF: (_R.CODE, _A.READ),
+    # A local commit/branch (policy: MEDIUM). Sam's own grant for it is
+    # always_confirm, so every checkpoint asks the owner.
+    CodingOperation.CHECKPOINT_COMMIT: (_R.GIT, _A.CREATE),
+    CodingOperation.SEARCH_TEXT: (_R.CODE, _A.READ),
 }
 
 # Every CodingOperation must have a mapping — fail at import time if a
@@ -103,6 +109,10 @@ def _operation_of(request: CodingOperationRequest) -> CodingOperation:
         return CodingOperation.RUN_TYPECHECK
     if isinstance(request, VerifyDiffOperation):
         return CodingOperation.VERIFY_DIFF
+    if isinstance(request, CheckpointCommitOperation):
+        return CodingOperation.CHECKPOINT_COMMIT
+    if isinstance(request, SearchTextOperation):
+        return CodingOperation.SEARCH_TEXT
     raise TypeError(f"unhandled coding operation request type: {type(request)!r}")
 
 
@@ -127,6 +137,8 @@ def _scope_for(
         CodingOperation.RUN_LINT: "lint",
         CodingOperation.RUN_TYPECHECK: "typecheck",
         CodingOperation.VERIFY_DIFF: "diff-check",
+        CodingOperation.CHECKPOINT_COMMIT: "checkpoint",
+        CodingOperation.SEARCH_TEXT: "repository",
     }[operation]
     return PermissionScope.identifier(f"{repository_id}:{segment}")
 

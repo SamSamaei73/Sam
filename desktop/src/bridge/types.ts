@@ -47,6 +47,16 @@ export interface ChatResponse extends OperationResult {
   language: ResponseLanguage | null;
   direction: Direction | null;
   citations?: Citation[];
+  /** Live web research sources the answer drew on. */
+  sources?: WebSource[];
+}
+
+export interface WebSource {
+  n: number;
+  title: string;
+  url: string;
+  site: string;
+  published?: string | null;
 }
 
 export interface StatusResponse {
@@ -1231,6 +1241,8 @@ export interface AppsStatus {
   capabilities?: CapabilityEntry[];
   /** private: open allowed apps only; balanced: in-app control, each click asks; power_user: routine clicks don't ask. */
   preset?: "private" | "balanced" | "power_user";
+  /** Live web research (Sam-owned bounded fetcher). */
+  web_research?: "allowed" | "blocked" | "offline" | "unavailable";
 }
 export type AccessTestTarget = "accessibility" | "screen_recording" | "automation" | string;
 export interface AccessTestResult {

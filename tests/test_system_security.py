@@ -186,6 +186,10 @@ NETWORK_MODULES = {
     # github.com pinned Ollama release (SHA-256 + Developer ID checked),
     # owner-started only; then 127.0.0.1:11434 only
     "local_ai/runtime.py",
+    # Live web research: PUBLIC http(s) pages only, private/loopback/link-local
+    # addresses refused, bounded size/time/redirects, no cookies; each site
+    # authorized by the PermissionEngine (BROWSER READ web/<site>).
+    "research/web.py",
     "tts/azure.py",  # <listed region>.tts.speech.microsoft.com, owner key + choice
     "tts/elevenlabs.py",  # api.elevenlabs.io, owner key + choice + consent only
     "tts/fish_audio.py",  # api.fish.audio

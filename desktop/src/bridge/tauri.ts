@@ -114,7 +114,11 @@ export const tauriBridge: SamBridge = {
     call("sam_apps_launch", { bundleId, confirmationId: confirmationId ?? null }),
   setPlace: (name, path) => call("sam_apps_place", { name, path }),
   setAppControl: (change) =>
-    call("sam_apps_control", { control: change.control ?? null, powerUser: change.powerUser ?? null }),
+    call("sam_apps_control", {
+      control: change.control ?? null,
+      powerUser: change.powerUser ?? null,
+      webResearch: change.webResearch ?? null,
+    }),
   openOsSettings: (permission) => call("sam_apps_os_settings", { permission }),
   testAccess: (target) => call("sam_apps_test", { target }),
   images: () => call("sam_images"),

@@ -1046,6 +1046,18 @@
 .sources li::before {
   content: "📄 ";
 }
+.web-sources { list-style: decimal inside; }
+.web-sources li::before { content: none; }
+.web-sources li { margin-top: 2px; }
+.web-source-title { font-weight: 600; }
+.web-source-url {
+  display: block;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.72rem;
+  overflow-wrap: anywhere;
+  user-select: text;
+  opacity: 0.85;
+}
 
 /* Voice Lab */
 .voice-lab { margin-top: 1rem; display: grid; gap: 0.75rem; }
@@ -1169,3 +1181,9 @@
 .apps-test { color: #7fe9ff; }
 .memory-style { display: grid; gap: 6px; margin: 12px 0 4px; }
 .memory-style-option { display: flex; gap: 8px; align-items: baseline; cursor: pointer; flex-wrap: wrap; }
+
+.apps-switches { display: grid; gap: 0.5rem; margin: 0.75rem 0; }
+.apps-switch { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.apps-switch label { display: flex; align-items: flex-start; gap: 0.5rem; flex: 1 1 18rem; }
+.apps-switch input[type="checkbox"] { margin-top: 0.2rem; }
+.apps-switch .os-state { margin-left: 0.4rem; }

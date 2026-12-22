@@ -61,6 +61,18 @@ def capability_catalog(runtime: Any) -> CapabilityCatalog:
             return U, "Spotify isn't installed."
         return N, "Allow Spotify in Access & Permissions."
 
+    def research() -> tuple[CapState, str]:
+        if getattr(runtime, "research", None) is None:
+            return U, "Web research isn't part of this build."
+        from sam.desktop.runtime import research_unavailable
+
+        reason = research_unavailable(runtime)
+        if reason == "offline_only":
+            return N, "Off in Offline Only mode."
+        if reason == "owner_disabled":
+            return N, "Blocked. Allow web research in Access & Permissions."
+        return A, "Searches and reads several public sources, with dated links."
+
     def images() -> tuple[CapState, str]:
         service = getattr(runtime, "images", None)
         if service is None:
@@ -131,6 +143,13 @@ def capability_catalog(runtime: Any) -> CapabilityCatalog:
             "cdi",
             spotify,
             ("spotify", "playback", "song", "playlist", "album", "soundtrack"),
+        ),
+        CapabilitySpec(
+            "web_research",
+            "Live web research",
+            "research",
+            research,
+            ("web", "internet", "research", "search", "news", "online", "latest"),
         ),
         CapabilitySpec(
             "image_generation",

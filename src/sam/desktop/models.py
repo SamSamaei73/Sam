@@ -16,6 +16,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
+from sam.desktop.research_flow import WebSourceInfo
 from sam.language.catalog import LanguageCode
 
 # Bounds (kept in one place; all are checked again by the engines they feed).
@@ -246,6 +247,8 @@ class CitationInfo(BaseModel):
 class ChatResponse(OperationResult):
     reply: str | None = None
     citations: list[CitationInfo] = []
+    # Live web research sources (title, site, link) the answer drew on.
+    sources: list[WebSourceInfo] = []
     language: LanguageCode | None = None
     direction: Literal["rtl", "ltr"] | None = None
 

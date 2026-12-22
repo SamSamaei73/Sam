@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -59,6 +60,7 @@ from sam.coding.models import (
     MAX_FILE_WRITE_BYTES,
     MAX_FILES_PER_LISTING,
     MAX_PATH_LENGTH,
+    CheckpointResult,
     CodingOperation,
     CommandExecutionResult,
     DirectoryEntry,
@@ -71,7 +73,10 @@ from sam.coding.models import (
     GitStatusResult,
     RepositoryContext,
     ResolvedCommand,
+    SearchHit,
+    SearchResult,
 )
+from sam.coding.policy import is_restricted_filename
 
 # --------------------------------------------------------------------- #
 # Path containment
@@ -328,10 +333,32 @@ _COMMAND_REGISTRY: dict[CodingOperation, ResolvedCommand] = {
     ),
     CodingOperation.RUN_TYPECHECK: ResolvedCommand(
         executable_name="uv",
-        arguments=("run", "mypy", "src", "tests"),
+        # The project's typecheck gate is ``mypy src`` (tests are checked
+        # by running them).
+        arguments=("run", "mypy", "src"),
         timeout_seconds=120.0,
     ),
 }
+
+
+_SKIP_DIRS = frozenset(
+    {".git", ".venv", "node_modules", "target", "dist", "build", "__pycache__"}
+    | {".mypy_cache", ".ruff_cache", ".pytest_cache"}
+)
+_TEXT_SUFFIXES = frozenset(
+    {".py", ".ts", ".tsx", ".md", ".css", ".toml", ".json", ".rs", ".sh"}
+)
+_MAX_SEARCH_FILES = 3_000
+_MAX_SEARCH_HITS = 80
+_CURRENT_BRANCH = ResolvedCommand(
+    executable_name="git",
+    arguments=("rev-parse", "--abbrev-ref", "HEAD"),
+    timeout_seconds=15.0,
+)
+_HEAD_COMMIT = ResolvedCommand(
+    executable_name="git", arguments=("rev-parse", "HEAD"), timeout_seconds=15.0
+)
+_DEV_BRANCH = re.compile(r"^(?!(?:main|master|HEAD|release.*)$)[\w./-]{3,100}$")
 
 
 def command_for(operation: CodingOperation) -> ResolvedCommand:
@@ -502,6 +529,86 @@ class RepositoryBackend:
     def git_diff(self) -> GitDiffResult:
         result = self._run(CodingOperation.GET_GIT_DIFF)
         return GitDiffResult(raw=result.stdout, truncated=result.stdout_truncated)
+
+    def search_text(self, terms: tuple[str, ...], path: str | None) -> SearchResult:
+        """Bounded literal search: text files only, no secrets files, no
+        dependency/build folders, secret-looking lines never returned."""
+
+        from sam.coding.policy import is_restricted_content
+
+        base = self._resolve(path or "", allow_root=True)
+        root = self._root.resolve()
+        needles = [t.lower() for t in terms]
+        hits: list[SearchHit] = []
+        scanned = 0
+        truncated = False
+        for file in sorted(base.rglob("*")):
+            relative = file.relative_to(root)
+            if (
+                not file.is_file()
+                or _SKIP_DIRS.intersection(relative.parts)
+                or file.suffix not in _TEXT_SUFFIXES
+                or is_restricted_filename(str(relative))
+                or file.stat().st_size > 400_000
+            ):
+                continue
+            scanned += 1
+            if scanned > _MAX_SEARCH_FILES:
+                truncated = True
+                break
+            text = file.read_text(encoding="utf-8", errors="replace")
+            for number, line in enumerate(text.splitlines(), 1):
+                lowered = line.lower()
+                if any(n in lowered for n in needles) and not is_restricted_content(
+                    line
+                ):
+                    hits.append(
+                        SearchHit(
+                            path=str(relative), line=number, text=line.strip()[:240]
+                        )
+                    )
+                    if len(hits) >= _MAX_SEARCH_HITS:
+                        return SearchResult(
+                            hits=tuple(hits), files_scanned=scanned, truncated=True
+                        )
+        return SearchResult(
+            hits=tuple(hits), files_scanned=scanned, truncated=truncated
+        )
+
+    def checkpoint(self, paths: tuple[str, ...], message: str) -> CheckpointResult:
+        """A LOCAL commit of exactly ``paths`` on the current development
+        branch. Fixed argv shapes only: no push, no amend, no reset, no
+        hooks, never main/master or a detached HEAD."""
+
+        branch = self._git(_CURRENT_BRANCH).stdout.strip()
+        if not _DEV_BRANCH.match(branch):
+            raise UnsafeOperationError(
+                "checkpoints are only made on a development branch"
+            )
+        for path in paths:
+            target = self._resolve(path)
+            if not target.is_file():
+                raise RepositoryNotFoundError(f"no file at {path!r}")
+            if is_restricted_filename(path):
+                raise UnsafeOperationError("refusing to commit a secret-bearing file")
+        self._git(ResolvedCommand(
+            executable_name="git", arguments=("add", "--", *paths), timeout_seconds=30.0
+        ))  # fmt: skip
+        self._git(ResolvedCommand(
+            executable_name="git",
+            arguments=("commit", "--no-verify", "--only", "-m", message, "--", *paths),
+            timeout_seconds=60.0,
+        ))  # fmt: skip
+        commit = self._git(_HEAD_COMMIT).stdout.strip()
+        if not re.fullmatch(r"[0-9a-f]{7,40}", commit):
+            raise UnsafeOperationError("the commit could not be verified")
+        return CheckpointResult(commit=commit, branch=branch, paths=paths)
+
+    def _git(self, command: ResolvedCommand) -> CommandExecutionResult:
+        result = self._runner.run(command, cwd=self._root, repository_root=self._root)
+        if result.exit_code != 0 or result.timed_out:
+            raise UnsafeOperationError("git refused the checkpoint")
+        return result
 
     def run_command(self, operation: CodingOperation) -> CommandExecutionResult:
         return self._run(operation)

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { Citation, Direction, ResponseLanguage } from "../bridge/types";
+import type { Citation, Direction, ResponseLanguage, WebSource } from "../bridge/types";
 import { detectLanguage, directionFor, splitSegments } from "../lib/language";
 import { useSam } from "../state";
 
@@ -15,6 +15,8 @@ export interface ChatMessage {
   direction?: Direction | null;
   /** Knowledge Library sources: shown here and in History, never read aloud. */
   citations?: Citation[];
+  /** Live web sources: title, site, date and the link as plain text. */
+  sources?: WebSource[];
 }
 
 /** "Field Manual.pdf — page 3": the document and page the backend cited. */
@@ -30,6 +32,29 @@ export function Sources({ citations }: { citations?: Citation[] }) {
         <li key={`${citation.resource_id}-${citation.page ?? "x"}-${index}`}>{citationLabel(citation)}</li>
       ))}
     </ul>
+  );
+}
+
+/**
+ * Web sources are untrusted: shown as plain text (never clickable markup,
+ * never HTML); the owner can select and copy the link.
+ */
+export function WebSources({ sources }: { sources?: WebSource[] }) {
+  if (!sources || sources.length === 0) return null;
+  return (
+    <ol className="sources web-sources" aria-label="Web sources" dir="ltr">
+      {sources.map((source) => (
+        <li key={`${source.n}-${source.url}`} value={source.n}>
+          <span className="web-source-title">{source.title || source.site}</span>
+          <span className="web-source-meta">
+            {" — "}
+            {source.site}
+            {source.published ? ` · ${source.published.slice(0, 10)}` : ""}
+          </span>
+          <span className="web-source-url">{source.url}</span>
+        </li>
+      ))}
+    </ol>
   );
 }
 
@@ -96,6 +121,7 @@ export function MessageBubble({ message, tools }: { message: ChatMessage; tools?
       </span>
       <MessageText message={message} />
       <Sources citations={message.citations} />
+      <WebSources sources={message.sources} />
       {message.status === "failed" && message.referenceId ? (
         <span className="message-meta">Reference: {message.referenceId}</span>
       ) : null}

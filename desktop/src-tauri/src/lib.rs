@@ -521,11 +521,16 @@ async fn sam_apps_control(
     state: State<'_, AppState>,
     control: Option<bool>,
     power_user: Option<bool>,
+    web_research: Option<bool>,
 ) -> CommandResult {
     run_async(
         &state,
         Route::AppsControl,
-        Some(json!({ "control": control, "power_user": power_user })),
+        Some(json!({
+            "control": control,
+            "power_user": power_user,
+            "web_research": web_research,
+        })),
     )
     .await
 }

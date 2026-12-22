@@ -529,8 +529,29 @@ V11 = Migration(
     ),
 )
 
+# V12: the owner's switch for live web research (Sam-owned, bounded web
+# tools; default on, off in Offline Only mode regardless).
+_V12_KEYS = (*_V11_KEYS, "web.research")
+V12 = Migration(
+    12,
+    "web_research_setting",
+    (
+        """CREATE TABLE owner_settings_v12 (
+            key TEXT PRIMARY KEY CHECK (key IN ("""
+        + ", ".join(f"'{k}'" for k in _V12_KEYS)
+        + """)),
+            value TEXT NOT NULL CHECK (length(value) BETWEEN 1 AND 120),
+            updated_at TEXT NOT NULL
+        )""",
+        """INSERT INTO owner_settings_v12 (key, value, updated_at)
+            SELECT key, value, updated_at FROM owner_settings""",
+        "DROP TABLE owner_settings",
+        "ALTER TABLE owner_settings_v12 RENAME TO owner_settings",
+    ),
+)
+
 MIGRATIONS: tuple[Migration, ...] = (
-    V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11,
+    V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12,
 )  # fmt: skip
 CURRENT_VERSION = MIGRATIONS[-1].version
 

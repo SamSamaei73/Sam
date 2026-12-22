@@ -52,6 +52,7 @@ from sam.coding.errors import (
     UnsafeOperationError,
 )
 from sam.coding.models import (
+    CheckpointResult,
     CodingAuditEvent,
     CodingConfirmationOutcome,
     CodingOperation,
@@ -66,10 +67,12 @@ from sam.coding.models import (
     GitStatusResult,
     PermissionOutcomeSummary,
     RiskLevel,
+    SearchResult,
     VerificationStatus,
     utc_now,
 )
 from sam.coding.operations import (
+    CheckpointCommitOperation,
     CodingOperationRequest,
     CreateFileOperation,
     GetGitDiffOperation,
@@ -81,6 +84,7 @@ from sam.coding.operations import (
     RunLintOperation,
     RunTestsOperation,
     RunTypecheckOperation,
+    SearchTextOperation,
     VerifyDiffOperation,
 )
 from sam.coding.policy import (
@@ -108,6 +112,8 @@ class _BackendPayload:
     file_write: FileWriteResult | None = None
     command_result: CommandExecutionResult | None = None
     verification_status: VerificationStatus | None = None
+    checkpoint: CheckpointResult | None = None
+    search: SearchResult | None = None
 
 
 class CodingExecutor:
@@ -271,6 +277,12 @@ class CodingExecutor:
             return _BackendPayload(file_write=repo.create_file(request.change))
         if isinstance(request, ModifyFileOperation):
             return _BackendPayload(file_write=repo.modify_file(request.change))
+        if isinstance(request, SearchTextOperation):
+            return _BackendPayload(search=repo.search_text(request.terms, request.path))
+        if isinstance(request, CheckpointCommitOperation):
+            return _BackendPayload(
+                checkpoint=repo.checkpoint(request.paths, request.message)
+            )
         verification_operation_types = (
             RunTestsOperation,
             RunLintOperation,
@@ -332,6 +344,8 @@ class CodingExecutor:
             file_write=payload.file_write,
             command_result=payload.command_result,
             verification_status=payload.verification_status,
+            checkpoint=payload.checkpoint,
+            search=payload.search,
             created_at=now,
             error_category=error_category,
             confirmation_id=confirmation_id,

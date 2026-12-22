@@ -21,11 +21,13 @@ from __future__ import annotations
 
 import contextlib
 import hmac
+import re
 import threading
 from collections import deque
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from pathlib import Path
 from threading import RLock
 from typing import Any, cast
 
@@ -462,11 +464,104 @@ class DesktopRuntime:
             # the RECOVERY phase): nothing that was in flight becomes retryable.
             self.startup.recovery.update(self.career.recover_after_restart())
         self.startup.done(StartupPhase.REPOSITORY_INIT)
+        self.self_improvement_repo: str | None = _dev_repository(
+            settings.self_improvement_repo
+        )
         bootstrap_grants(self)
         self.app_control: AppControl | None = None
         if settings.app_control_enabled:
             self._compose_app_control()
+        self.research: Any = None
+        if settings.web_research_enabled:
+            self._compose_research()
+        self.improvement_worker: Any = None
+        if self.self_improvement_repo:
+            self._compose_improvement_worker(self.self_improvement_repo)
         self.startup.done(StartupPhase.SECURITY_BOUNDARY_INIT)
+
+    def _compose_research(self) -> None:
+        """Live web research through Sam-owned, bounded web tools. Each page
+        domain is a PermissionEngine decision (BROWSER READ, ``web/<site>``);
+        the model never gets network access."""
+
+        from sam.permissions.models import DecisionOutcome, PermissionRequest
+        from sam.research.engine import ResearchEngine
+        from sam.research.web import WebClient
+
+        def authorize(site: str) -> bool:
+            try:
+                request = PermissionRequest(
+                    principal=self.principal,
+                    action=PermissionAction.READ,
+                    resource=PermissionResource.BROWSER,
+                    scope=PermissionScope.from_path(f"web/{site}"),
+                    reason="Web research",
+                    target=site,
+                )
+            except Exception:
+                return False
+            return self.permissions.evaluate(request).outcome is DecisionOutcome.ALLOW
+
+        self.research = ResearchEngine(WebClient(), authorize, clock=self.clock)
+        cdi = getattr(self, "app_commands", None)
+        registry = getattr(cdi, "registry", None)
+        if registry is not None:
+            from sam.cdi.registry import CapabilityStatus
+
+            def status() -> CapabilityStatus:
+                reason = research_unavailable(self)
+                return CapabilityStatus("web.research", reason is None, reason)
+
+            registry.register("web.research", status)
+
+    def _compose_improvement_worker(self, root: str) -> None:
+        """Sam's own bounded code-improvement loop (development builds)."""
+
+        from sam.agent.models import AgentRequest
+        from sam.coding.executor import CodingExecutor
+        from sam.coding.models import RepositoryContext
+        from sam.coding.repository import RepositoryBackend, SubprocessCommandRunner
+        from sam.improvement.worker import ImprovementWorker
+
+        backend = RepositoryBackend(
+            context=RepositoryContext(
+                repository_id=SELF_IMPROVEMENT_REPOSITORY_ID,
+                root=root,
+                allowed_paths=("src", "docs"),
+            ),
+            command_runner=SubprocessCommandRunner(),
+        )
+        executor = CodingExecutor(
+            repository=backend, permission_engine=self.permissions, clock=self.clock
+        )
+
+        def propose(prompt: str) -> str:
+            # The model only SUGGESTS (trusted code validates); the plain
+            # agent, never the app-control wrapper.
+            agent = getattr(self.agent, "inner", self.agent)
+            response = agent.execute(
+                AgentRequest(message=prompt), "self-improvement", response_language="en"
+            )
+            return str(response.message or "")
+
+        def research(goal: str) -> str | None:
+            from sam.research.engine import context_block
+
+            if self.research is None or research_unavailable(self) is not None:
+                return None
+            if not re.search(r"research|web|search|internet|source", goal, re.I):
+                return None
+            found = self.research.research(f"best practices {goal}")
+            return context_block(found) if found.ok else None
+
+        self.improvement_worker = ImprovementWorker(
+            executor,
+            self.improvement,
+            propose,
+            self.principal,
+            clock=self.clock,
+            research=research,
+        )
 
     def _compose_life_memory(
         self, durable: Any, legacy: MemoryStore, clock: Callable[[], datetime]
@@ -919,6 +1014,30 @@ def bootstrap_identity(
     return f"{resource.value}:{action.value}:{scope.as_text()}"
 
 
+def _dev_repository(path: str | None) -> str | None:
+    """The self-improvement repository: an absolute git checkout, or None."""
+
+    if not path:
+        return None
+    root = Path(path)
+    if not root.is_absolute() or not (root / ".git").exists():
+        return None
+    if not (root / "src" / "sam").is_dir():
+        return None
+    return str(root.resolve())
+
+
+def research_unavailable(runtime: DesktopRuntime) -> str | None:
+    """Why live web research can't run right now (None: it can)."""
+
+    choice = runtime.owner_settings.choice
+    if choice("model.routing_mode") == "offline_only":
+        return "offline_only"
+    if choice("web.research") == "off":
+        return "owner_disabled"
+    return None
+
+
 def bootstrap_grants(runtime: DesktopRuntime) -> None:
     """Create the trusted local defaults — the ONLY place grants are made.
 
@@ -973,6 +1092,14 @@ def bootstrap_grants(runtime: DesktopRuntime) -> None:
             runtime.grants.revoke_grant(f"bootstrap-{seq:02d}", now=now)
 
     coll = KNOWLEDGE_COLLECTION
+    # Live web research: reading PUBLIC web pages through Sam's own bounded
+    # fetcher (MEDIUM, no confirmation by policy). Browser EXECUTE (forms,
+    # logins, purchases) stays ungranted and HIGH.
+    grant(
+        PermissionResource.BROWSER,
+        PermissionAction.READ,
+        PermissionScope.from_path("web"),
+    )
     grant(
         PermissionResource.KNOWLEDGE,
         PermissionAction.WRITE,
@@ -1072,8 +1199,36 @@ def bootstrap_grants(runtime: DesktopRuntime) -> None:
                     PermissionScope(segments=(profile.provider_id, profile.profile_id)),
                     always_confirm=True,
                 )
+    if getattr(runtime, "self_improvement_repo", None):
+        # DEVELOPMENT builds only (a repository path compiled into the dev
+        # shell): Sam's bounded self-improvement loop on ITS OWN repository
+        # ("sam"). Reads/search and edits are limited to src/ and docs/;
+        # lint, typecheck and tests are CODE EXECUTE (HIGH: always asked) and
+        # every local checkpoint commit asks too. No push, no delete.
+        repo = SELF_IMPROVEMENT_REPOSITORY_ID
+        R, A = PermissionResource, PermissionAction
+        for area in ("src", "docs"):
+            grant(R.CODE, A.READ, PermissionScope.from_path(f"{repo}/{area}"))
+        for name in ("repository", "diff-check"):
+            grant(R.CODE, A.READ, PermissionScope.identifier(f"{repo}:{name}"))
+        for area in ("src/sam", "docs"):
+            grant(R.CODE, A.WRITE, PermissionScope.from_path(f"{repo}/{area}"))
+        for name in ("lint", "typecheck", "tests"):
+            grant(
+                R.CODE,
+                A.EXECUTE,
+                PermissionScope.identifier(f"{repo}:{name}"),
+                always_confirm=True,
+            )
+        grant(
+            R.GIT,
+            A.CREATE,
+            PermissionScope.identifier(f"{repo}:checkpoint"),
+            always_confirm=True,
+        )
 
 
+SELF_IMPROVEMENT_REPOSITORY_ID = "sam"
 PREMIUM_SPEECH_PROFILE = "sam_premium"
 
 

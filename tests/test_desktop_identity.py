@@ -567,6 +567,7 @@ def test_guest_gets_no_grants_and_owner_permissions_are_unchanged() -> None:
     text = json.dumps(after)
     assert "guest" not in text
     assert {g["resource"] for g in after["grants"]} <= {
+        "browser",
         "knowledge",
         "professional",
         "proactive",

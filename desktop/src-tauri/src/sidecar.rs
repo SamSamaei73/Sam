@@ -46,6 +46,13 @@ const MINIMAL_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
 /// "Development voice identity bypass enabled". Never ship such a build.
 pub const DEV_VOICE_IDENTITY_BYPASS: bool = flag_on(option_env!("SAM_DEV_VOICE_IDENTITY_BYPASS"));
 
+/// DEVELOPMENT SELF-IMPROVEMENT. Sam's own repository path, compiled in only
+/// by `build-release.sh --dev-self-improvement` (never read at runtime from
+/// the environment, a file, the webview or the backend). When set, the
+/// backend gets SELF_IMPROVEMENT_REPO and Sam can run its bounded,
+/// owner-approved improvement loop on that checkout. Never ship such a build.
+pub const DEV_SELF_IMPROVEMENT_REPO: Option<&str> = option_env!("SAM_DEV_SELF_IMPROVEMENT_REPO");
+
 const fn flag_on(value: Option<&str>) -> bool {
     match value {
         Some(text) => {
@@ -203,6 +210,7 @@ impl Sidecar {
             .env("VOICE_IDENTITY_ENABLED", "true")
             .env("LOCAL_AI_ENABLED", "true")
             .env("APP_CONTROL_ENABLED", "true")
+            .env("WEB_RESEARCH_ENABLED", "true")
             .current_dir(backend_dir)
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
@@ -215,6 +223,9 @@ impl Sidecar {
         }
         if DEV_VOICE_IDENTITY_BYPASS {
             command.env("VOICE_IDENTITY_MODE", "development_bypass");
+        }
+        if let Some(repo) = DEV_SELF_IMPROVEMENT_REPO.filter(|r| r.starts_with('/')) {
+            command.env("SELF_IMPROVEMENT_REPO", repo);
         }
         let mut child = command.spawn().map_err(|_| SidecarError::Spawn)?;
         let stdin = child.stdin.take();
@@ -388,6 +399,9 @@ mod dev_voice_tests {
     #[test]
     fn ordinary_builds_never_enable_the_bypass() {
         // The test build is compiled without SAM_DEV_VOICE_IDENTITY_BYPASS.
+        if option_env!("SAM_DEV_SELF_IMPROVEMENT_REPO").is_none() {
+            assert!(DEV_SELF_IMPROVEMENT_REPO.is_none());
+        }
         if option_env!("SAM_DEV_VOICE_IDENTITY_BYPASS").is_none() {
             assert!(!DEV_VOICE_IDENTITY_BYPASS);
         }

@@ -60,7 +60,7 @@ class AppTestRequest(_Request):
     Read-only checks; nothing is clicked, typed or sent."""
 
     target: str = Field(
-        pattern=r"^(?:accessibility|screen_recording|automation|"
+        pattern=r"^(?:accessibility|screen_recording|automation|web|"
         + BUNDLE_ID.pattern.strip("^$")
         + r")$"
     )
@@ -77,6 +77,7 @@ class ControlRequest(_Request):
 
     control: bool | None = None
     power_user: bool | None = None
+    web_research: bool | None = None
 
 
 class CapabilityEntry(BaseModel):
@@ -102,6 +103,28 @@ class AppsStatus(BaseModel):
     control: bool = False
     power_user: bool = False
     capabilities: list[CapabilityEntry] = []
+    # Live web research: allowed / blocked (owner switch) / offline (Offline
+    # Only mode) / unavailable (not part of this build).
+    web_research: Literal["allowed", "blocked", "offline", "unavailable"] = (
+        "unavailable"
+    )
+
+
+def _web_state(
+    runtime: DesktopRuntime,
+) -> Literal["allowed", "blocked", "offline", "unavailable"]:
+    if getattr(runtime, "research", None) is None:
+        return "unavailable"
+    from sam.desktop.runtime import research_unavailable
+
+    reason = research_unavailable(runtime)
+    return (
+        "offline"
+        if reason == "offline_only"
+        else "blocked"
+        if reason == "owner_disabled"
+        else "allowed"
+    )
 
 
 class AppActionResponse(BaseModel):
@@ -117,7 +140,7 @@ class AppActionResponse(BaseModel):
 def _status(runtime: DesktopRuntime, *, refresh: bool = False) -> AppsStatus:
     control = runtime.app_control
     if control is None:
-        return AppsStatus(available=False)
+        return AppsStatus(available=False, web_research=_web_state(runtime))
     states = control.store.states()
     apps = control.catalog.apps(refresh=refresh)
     entries = [
@@ -165,6 +188,39 @@ def _status(runtime: DesktopRuntime, *, refresh: bool = False) -> AppsStatus:
             CapabilityEntry(name=c.name, available=c.available, reason=c.reason)
             for c in (registry.all() if registry is not None else [])
         ],
+        web_research=_web_state(runtime),
+    )
+
+
+def _web_test(runtime: DesktopRuntime) -> AppTestResponse:
+    """One real, harmless search (no page opened) through the same bounded
+    fetcher and PermissionEngine check that chat research uses."""
+
+    state = _web_state(runtime)
+    if state == "unavailable":
+        return AppTestResponse(
+            status="not_installed", message="Not part of this build."
+        )
+    if state == "offline":
+        return AppTestResponse(status="blocked", message="Off in Offline Only mode.")
+    if state == "blocked":
+        return AppTestResponse(status="blocked", message="Web research is blocked.")
+    from sam.research.engine import SEARCH_URL
+    from sam.research.extract import duckduckgo_results
+    from sam.research.web import WebError
+
+    engine = runtime.research
+    if not engine.authorize("html.duckduckgo.com"):
+        return AppTestResponse(status="blocked", message="Blocked in Permissions.")
+    try:
+        page = engine.web.post_form(SEARCH_URL, {"q": "weather", "kl": "wt-wt"})
+    except WebError:
+        return AppTestResponse(status="needs", message="Couldn't reach the web.")
+    found = len(duckduckgo_results(page.text))
+    return (
+        AppTestResponse(status="working", message=f"Working. {found} results.")
+        if found
+        else AppTestResponse(status="needs", message="Search returned no results.")
     )
 
 
@@ -173,16 +229,21 @@ def apps_control(
     payload: ControlRequest, runtime: DesktopRuntime = _owner_runtime
 ) -> AppsStatus:
     settings = runtime.owner_settings
+    names = {
+        "apps.control": "In-app control",
+        "apps.power_user": "Power User mode",
+        "web.research": "Web research",
+    }
     for key, value in (
         ("apps.control", payload.control),
         ("apps.power_user", payload.power_user),
+        ("web.research", payload.web_research),
     ):
         if value is not None:
             settings.set_choice(key, "on" if value else "off")
             runtime.activity.add(
                 "permission",
-                ("In-app control" if key == "apps.control" else "Power User mode")
-                + (" turned on" if value else " turned off"),
+                names[key] + (" turned on" if value else " turned off"),
                 "changed",
             )
     cdi = getattr(runtime, "app_commands", None)
@@ -220,6 +281,26 @@ def apps_launch(
 ) -> AppActionResponse:
     """Owner's "Open app" / "Test access": the same PermissionEngine path."""
 
+    worker = getattr(runtime, "improvement_worker", None)
+    if (
+        payload.confirmation_id
+        and worker is not None
+        and worker.owns(payload.confirmation_id)
+    ):
+        # The next approved step of Sam's own self-improvement run.
+        step = worker.resume(payload.confirmation_id)
+        runtime.activity.add("improvement", "Self-improvement", step.status)
+        return AppActionResponse(
+            status={"refused": "denied"}.get(step.status, step.status),
+            app_name="Sam",
+            confirmation_id=step.confirmation_id,
+            message=step.message,
+            challenge=(
+                _challenge(runtime, step.confirmation_id)
+                if step.status == "confirmation_required"
+                else None
+            ),
+        )
     control = runtime.app_control
     if control is None:
         return AppActionResponse(status="failed")
@@ -310,6 +391,8 @@ def apps_test(
         )
     elif target == "automation":
         result = _spotify_test(runtime)
+    elif target == "web":
+        result = _web_test(runtime)
     elif control is None or control.catalog.get(target) is None:
         result = AppTestResponse(status="not_installed", message="Not installed.")
     else:

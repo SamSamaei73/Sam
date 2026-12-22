@@ -78,6 +78,11 @@ def _why(status: CapabilityStatus) -> str:
     """The exact missing requirement, so the model can't guess the wrong
     macOS permission."""
 
+    if status.name == "web.research":
+        return {
+            "offline_only": "off in Offline Only mode",
+            "owner_disabled": "blocked by the owner in Permissions",
+        }.get(str(status.reason), str(status.reason))
     if status.reason == "os_permission":
         needs = (
             "Screen Recording"
@@ -123,6 +128,12 @@ def manifest(
         "playback isn't connected yet' or 'Sam needs Accessibility permission'). "
         "Never claim an action happened unless the runtime reported it."
     )
+    if "web.research" in ready:
+        lines.append(
+            "Live web research is available: for current information Sam's "
+            "runtime searches and reads public web pages itself and gives you "
+            "dated [W] sources. Never say you have no internet access."
+        )
     return "\n".join(lines)
 
 
